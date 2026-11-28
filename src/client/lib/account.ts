@@ -30,6 +30,7 @@ export interface AccountInfo {
   shop_phone: string;
   shop_whatsapp: string;
   shop_email: string;
+  shop_email_public?: number;
   shop_instagram?: string;
   shop_facebook?: string;
   shop_tiktok?: string;

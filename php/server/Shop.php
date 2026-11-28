@@ -212,7 +212,7 @@ final class Shop
             $rows .= '<li><span class="ico">' . Pages::icon('chat') . '</span><a href="https://wa.me/' . self::h($wa) . '" rel="noopener">Scrivici su WhatsApp</a></li>';
         }
         $mail = trim((string)($acct['shop_email'] ?? ''));
-        if ($mail !== '') {
+        if ($mail !== '' && (int)($acct['shop_email_public'] ?? 1) === 1) {
             $rows .= '<li><span class="ico">' . Pages::icon('mail') . '</span><a href="mailto:' . self::h($mail) . '">' . self::h($mail) . '</a></li>';
         }
         $addr = trim((string)($acct['shop_address'] ?? ''));

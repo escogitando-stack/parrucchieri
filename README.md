@@ -252,3 +252,7 @@ Sulla pagina pubblica del negozio compare un pulsante "Chiedi all'assistente": i
 ## Social del negozio
 
 Il titolare inserisce Instagram, Facebook, TikTok e YouTube in Impostazioni → Pagina e prenotazioni (basta `@nomeprofilo` o il link del profilo). Il sito li normalizza in un link `https://www.<rete>.com/...` e accetta solo i domini della rete scelta (niente link verso altri siti). Sulla pagina pubblica compaiono come icone tonde "Seguici" nella scheda "Dove e quando"; l'assistente virtuale li conosce. Schema v15: colonne `accounts.shop_instagram/facebook/tiktok/youtube`. In dashboard la checklist suggerisce "Collega i tuoi social".
+
+### Email del negozio: pubblica o riservata
+
+Accanto al campo "Email per le richieste" c'è la casella "Mostra questa email nella mia pagina online" (`accounts.shop_email_public`, schema v16; i negozi esistenti continuano a mostrarla). Se è spenta, l'email non compare nella scheda "Dove e quando" e l'assistente virtuale non la comunica, ma richieste e riepilogo serale arrivano comunque a quell'indirizzo. Resta l'email indicata nella pagina Privacy, necessaria per legge come contatto del titolare.

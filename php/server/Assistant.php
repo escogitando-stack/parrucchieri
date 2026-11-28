@@ -40,6 +40,9 @@ final class Assistant
         $lines = ['Nome: ' . $acct['business_name'], 'Tipo di attività: ' . $cat['label']];
         foreach (['shop_description' => 'Presentazione', 'shop_address' => 'Indirizzo', 'shop_phone' => 'Telefono', 'shop_whatsapp' => 'WhatsApp', 'shop_email' => 'Email'] as $k => $label) {
             $v = trim((string)($acct[$k] ?? ''));
+            if ($k === 'shop_email' && (int)($acct['shop_email_public'] ?? 1) !== 1) {
+                continue;   // email nascosta nella pagina: non la comunica nemmeno l'assistente
+            }
             if ($v !== '') {
                 $lines[] = $label . ': ' . $v;
             }

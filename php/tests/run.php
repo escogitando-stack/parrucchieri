@@ -511,10 +511,10 @@ foreach ([
     $old->exec($sql);
 }
 Schema::ensure($old);
-check('migrazione: versione e tabella account', $old->metaGet('schema_version') === '15' && $old->tableExists('accounts') && $old->tableExists('categories') && $old->columnExists('clients', 'account_id'));
+check('migrazione: versione e tabella account', $old->metaGet('schema_version') === '16' && $old->tableExists('accounts') && $old->tableExists('categories') && $old->columnExists('clients', 'account_id'));
 check('migrazione: dati esistenti senza proprietario', Schema::hasUnownedData($old));
 Schema::ensure($old);
-check('migrazione ripetibile', $old->metaGet('schema_version') === '15');
+check('migrazione ripetibile', $old->metaGet('schema_version') === '16');
 $first = Auth::register($old, ['trial_days' => 30], 'Salone Giulia', 'parrucchiere', 'giulia@example.com', 'password123');
 check('primo negozio eredita i dati', $first['ok'] && !Schema::hasUnownedData($old)
     && $old->row('SELECT COUNT(*) AS c FROM clients WHERE account_id = ?', [$first['id']])['c'] === 1
@@ -1028,7 +1028,7 @@ $old8->exec("DELETE FROM categories WHERE cat_key IN ('dentista', 'autoscuola')"
 $old8->exec("UPDATE categories SET label = 'Dentista mio' WHERE cat_key = 'veterinario'");
 $old8->metaSet('schema_version', '8');
 Schema::ensure($old8);
-check('migrazione 9: aggiunge solo le mancanti', $old8->metaGet('schema_version') === '15' && $old8->row("SELECT id FROM categories WHERE cat_key = 'autoscuola'") !== null && $old8->row("SELECT label FROM categories WHERE cat_key = 'veterinario'")['label'] === 'Dentista mio' && (int)$old8->row("SELECT COUNT(*) AS n FROM categories")['n'] === 22 && (int)$old8->row("SELECT sort_order AS s FROM categories WHERE cat_key = 'altro'")['s'] === (int)$old8->row("SELECT MAX(sort_order) AS s FROM categories")['s']);
+check('migrazione 9: aggiunge solo le mancanti', $old8->metaGet('schema_version') === '16' && $old8->row("SELECT id FROM categories WHERE cat_key = 'autoscuola'") !== null && $old8->row("SELECT label FROM categories WHERE cat_key = 'veterinario'")['label'] === 'Dentista mio' && (int)$old8->row("SELECT COUNT(*) AS n FROM categories")['n'] === 22 && (int)$old8->row("SELECT sort_order AS s FROM categories WHERE cat_key = 'altro'")['s'] === (int)$old8->row("SELECT MAX(sort_order) AS s FROM categories")['s']);
 check('categorie: nuova', \App\Categories::save($db, 0, ['label' => 'Fisioterapia', 'staff_title' => 'Fisioterapista', 't_staffs' => 'Terapisti', 'services' => "Seduta | Trattamento manuale | 45 | 50,5 | Trattamenti\nValutazione | | 30 | 0", 'active' => '1']) === null);
 $fis = \App\Categories::get('fisioterapia');
 check('categorie: servizi letti dal testo', $fis['label'] === 'Fisioterapia' && count($fis['services']) === 2 && $fis['services'][0][3] === 50.5 && $fis['services'][0][2] === 45 && $fis['terms']['staffs'] === 'Terapisti' && $fis['terms']['service'] === 'servizio');
@@ -1151,6 +1151,23 @@ $first = \App\Shop::photoIds($db, $gid)[0];
 check('galleria: foto leggibile solo dal suo negozio', \App\Shop::photo($db, $gid, $first) !== null && \App\Shop::photo($db, $gid + 1, $first) === null);
 [, $d] = call($gapi, 'PUT', '/api/account', [], ['remove_photo' => $first]);
 check('galleria: foto tolta', count($d['account']['photos']) === 7);
+// ── Email del negozio: mostrarla o no nella pagina online ───────────
+$edb = newDb();
+$eid = addAccount($edb, 'mail@example.com', 'parrucchiere');
+$eapi = new Api($edb, $eid, []);
+call($eapi, 'PUT', '/api/account', [], ['shop_email' => 'info@salone.it']);
+$ea = Auth::account($edb, $eid);
+check('email pubblica: di default è mostrata', (int)$ea['shop_email_public'] === 1 && str_contains(\App\Shop::page([], $ea, [], [], true), 'mailto:info@salone.it'));
+call($eapi, 'PUT', '/api/account', [], ['shop_email_public' => 0]);
+$ea = Auth::account($edb, $eid);
+check('email pubblica: nascosta nella pagina', (int)$ea['shop_email_public'] === 0 && !str_contains(\App\Shop::page([], $ea, [], [], true), 'mailto:info@salone.it'));
+check('email pubblica: le notifiche vanno comunque a quell\'indirizzo', \App\Notify::ownerEmail($ea) === 'info@salone.it');
+check('email pubblica: l\'assistente non la comunica', !str_contains(\App\Assistant::systemPrompt($edb, $ea), 'info@salone.it'));
+[, $ed] = call($eapi, 'GET', '/api/account');
+check('email pubblica: esposta al client', ($ed['account']['shop_email_public'] ?? null) === 0);
+call($eapi, 'PUT', '/api/account', [], ['shop_email_public' => 1]);
+check('email pubblica: di nuovo mostrata e nell\'assistente', str_contains(\App\Shop::page([], Auth::account($edb, $eid), [], [], true), 'mailto:info@salone.it') && str_contains(\App\Assistant::systemPrompt($edb, Auth::account($edb, $eid)), 'info@salone.it'));
+
 // ── Social del negozio ───────────────────────────────────────────────
 check('social: @nome → link Instagram', \App\Shop::socialUrl('instagram', '@salone.manu') === 'https://www.instagram.com/salone.manu');
 check('social: nome semplice → Facebook', \App\Shop::socialUrl('facebook', 'SaloneManu') === 'https://www.facebook.com/SaloneManu');
@@ -1178,7 +1195,7 @@ $sa0 = $sa; $sa0['shop_instagram'] = $sa0['shop_facebook'] = $sa0['shop_youtube'
 check('pagina: senza social niente riga "Seguici"', !str_contains(\App\Shop::page([], $sa0, [], [], true), 'Seguici'));
 $sa1 = $sa; $sa1['shop_instagram'] = 'javascript:alert(1)';
 check('pagina: valore corrotto nel database non diventa un link', !str_contains(\App\Shop::page([], $sa1, [], [], true), 'javascript:'));
-check('social: schema aggiornato', $sdb->metaGet('schema_version') === '15');
+check('social: schema aggiornato', $sdb->metaGet('schema_version') === '16');
 
 // ── Assistente virtuale ──────────────────────────────────────────────
 fwrite(STDOUT, "Assistente virtuale\n");

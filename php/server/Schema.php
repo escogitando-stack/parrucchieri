@@ -23,7 +23,7 @@ namespace App;
  */
 final class Schema
 {
-    public const VERSION = 15;
+    public const VERSION = 16;
 
     /** Tabelle i cui dati appartengono a un negozio. */
     private const OWNED = ['clients', 'staff', 'services', 'appointments', 'blocked_slots', 'products', 'working_hours'];
@@ -96,6 +96,13 @@ final class Schema
                     $db->exec("ALTER TABLE accounts ADD COLUMN $col VARCHAR(255) NOT NULL DEFAULT ''");
                 }
             }
+            $db->metaSet('schema_version', '15');
+        }
+        if ($version < 16) {
+            if (!$db->columnExists('accounts', 'shop_email_public')) {
+                $int = $db->driver === 'sqlite' ? 'INTEGER' : 'INT';
+                $db->exec("ALTER TABLE accounts ADD COLUMN shop_email_public $int NOT NULL DEFAULT 1");   // chi la mostrava continua a mostrarla
+            }
             $db->metaSet('schema_version', (string)self::VERSION);
         }
     }
@@ -147,6 +154,7 @@ final class Schema
                 cover_mime VARCHAR(32) NOT NULL DEFAULT '',
                 cover_data MEDIUMTEXT NULL,
                 review_url VARCHAR(500) NOT NULL DEFAULT '',
+                shop_email_public $int NOT NULL DEFAULT 1,
                 shop_instagram VARCHAR(255) NOT NULL DEFAULT '',
                 shop_facebook VARCHAR(255) NOT NULL DEFAULT '',
                 shop_tiktok VARCHAR(255) NOT NULL DEFAULT '',

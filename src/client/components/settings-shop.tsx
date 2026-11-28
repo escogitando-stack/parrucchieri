@@ -57,6 +57,7 @@ export function ShopSettings() {
   const [f, setF] = useState<Record<string, string>>({});
   const [enabled, setEnabled] = useState(true);
   const [aiOn, setAiOn] = useState(false);
+  const [emailPublic, setEmailPublic] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
@@ -78,6 +79,7 @@ export function ShopSettings() {
     });
     setEnabled(!!account.booking_enabled);
     setAiOn(!!account.ai_enabled);
+    setEmailPublic(account.shop_email_public !== 0);
   }, [account?.slug, account?.shop_url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!account) return null;
@@ -97,6 +99,7 @@ export function ShopSettings() {
         booking_notice_hours: Math.max(0, parseInt(f.booking_notice_hours) || 0),
         booking_horizon_days: Math.max(1, parseInt(f.booking_horizon_days) || 60),
         booking_enabled: enabled ? 1 : 0,
+        shop_email_public: emailPublic ? 1 : 0,
         ...(account.ai_available ? { ai_enabled: aiOn ? 1 : 0, ai_notes: f.ai_notes ?? "" } : {}),
       });
       setAccount(data.account);
@@ -246,7 +249,9 @@ export function ShopSettings() {
             <div className="space-y-1.5"><Label htmlFor="shop-fb">Facebook</Label><Input id="shop-fb" className="h-11 sm:h-10" placeholder="nome pagina o link" value={f.shop_facebook ?? ""} onInput={set("shop_facebook")} /></div>
             <div className="space-y-1.5"><Label htmlFor="shop-tt">TikTok</Label><Input id="shop-tt" className="h-11 sm:h-10" placeholder="@nomeprofilo o link" value={f.shop_tiktok ?? ""} onInput={set("shop_tiktok")} /></div>
             <div className="space-y-1.5"><Label htmlFor="shop-yt">YouTube</Label><Input id="shop-yt" className="h-11 sm:h-10" placeholder="@nomecanale o link" value={f.shop_youtube ?? ""} onInput={set("shop_youtube")} /></div>
-            <div className="space-y-1.5"><Label htmlFor="shop-email">Email per le richieste</Label><Input id="shop-email" type="email" className="h-11 sm:h-10" placeholder={account.email} value={f.shop_email ?? ""} onInput={set("shop_email")} /></div>
+            <div className="space-y-1.5"><Label htmlFor="shop-email">Email per le richieste</Label><Input id="shop-email" type="email" className="h-11 sm:h-10" placeholder={account.email} value={f.shop_email ?? ""} onInput={set("shop_email")} />
+              <label className="flex items-center gap-2 pt-1 text-sm"><input type="checkbox" checked={emailPublic} onChange={(e) => setEmailPublic((e.target as HTMLInputElement).checked)} />Mostra questa email nella mia pagina online</label>
+              <p className="text-xs text-muted-foreground">Le richieste e il riepilogo arrivano comunque a questo indirizzo anche se non lo mostri.</p></div>
             <div className="space-y-1.5"><Label htmlFor="shop-address">Indirizzo</Label><Input id="shop-address" className="h-11 sm:h-10" value={f.shop_address ?? ""} onInput={set("shop_address")} /></div>
           </div>
           <div className="space-y-2">

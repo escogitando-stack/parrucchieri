@@ -233,6 +233,7 @@ final class Api
             'shop_phone' => $acct['shop_phone'],
             'shop_whatsapp' => $acct['shop_whatsapp'],
             'shop_email' => $acct['shop_email'],
+            'shop_email_public' => (int)($acct['shop_email_public'] ?? 1),
             'shop_instagram' => (string)($acct['shop_instagram'] ?? ''),
             'shop_facebook' => (string)($acct['shop_facebook'] ?? ''),
             'shop_tiktok' => (string)($acct['shop_tiktok'] ?? ''),
@@ -322,6 +323,7 @@ final class Api
         }
         $enabled = $this->optInt($b, 'booking_enabled');
         $aiOn = $this->optInt($b, 'ai_enabled');
+        $emailPublic = $this->optInt($b, 'shop_email_public');
         if (array_key_exists('daily_summary', $b)) {
             $this->db->metaSet('nosummary_' . $this->acct, $b['daily_summary'] ? '0' : '1');
         }
@@ -330,6 +332,7 @@ final class Api
             'category' => $category,
             'slug' => $slug,
             'shop_email' => $email,
+            'shop_email_public' => $emailPublic !== null ? ($emailPublic ? 1 : 0) : null,
         ] + $social + [
             'shop_phone' => $this->text($b, 'shop_phone', 64),
             'shop_whatsapp' => $this->text($b, 'shop_whatsapp', 64),
