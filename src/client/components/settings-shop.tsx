@@ -70,7 +70,8 @@ export function ShopSettings() {
     if (!account) return;
     setF({
       slug: account.slug, shop_description: account.shop_description, shop_phone: account.shop_phone,
-      shop_whatsapp: account.shop_whatsapp, shop_email: account.shop_email, shop_address: account.shop_address,
+      shop_whatsapp: account.shop_whatsapp, shop_email: account.shop_email,
+      shop_instagram: account.shop_instagram ?? "", shop_facebook: account.shop_facebook ?? "", shop_tiktok: account.shop_tiktok ?? "", shop_youtube: account.shop_youtube ?? "", shop_address: account.shop_address,
       shop_hours: account.shop_hours, review_url: account.review_url ?? "", slot_minutes: String(account.slot_minutes),
       booking_notice_hours: String(account.booking_notice_hours), booking_horizon_days: String(account.booking_horizon_days),
       ai_notes: account.ai_notes ?? "",
@@ -90,7 +91,7 @@ export function ShopSettings() {
       const data = await api<{ account: AccountInfo }>("PUT", "/api/account", {
         slug: (f.slug || "").trim().toLowerCase(),
         shop_description: f.shop_description, shop_phone: f.shop_phone, shop_whatsapp: f.shop_whatsapp,
-        shop_email: f.shop_email, shop_address: f.shop_address, shop_hours: f.shop_hours,
+        shop_email: f.shop_email, shop_instagram: f.shop_instagram, shop_facebook: f.shop_facebook, shop_tiktok: f.shop_tiktok, shop_youtube: f.shop_youtube, shop_address: f.shop_address, shop_hours: f.shop_hours,
         review_url: (f.review_url || "").trim(),
         slot_minutes: parseInt(f.slot_minutes) || 30,
         booking_notice_hours: Math.max(0, parseInt(f.booking_notice_hours) || 0),
@@ -241,6 +242,10 @@ export function ShopSettings() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5"><Label htmlFor="shop-phone">Telefono</Label><Input id="shop-phone" className="h-11 sm:h-10" value={f.shop_phone ?? ""} onInput={set("shop_phone")} /></div>
             <div className="space-y-1.5"><Label htmlFor="shop-wa">WhatsApp (con prefisso)</Label><Input id="shop-wa" className="h-11 sm:h-10" placeholder="es. 393331234567" value={f.shop_whatsapp ?? ""} onInput={set("shop_whatsapp")} /></div>
+            <div className="space-y-1.5"><Label htmlFor="shop-ig">Instagram</Label><Input id="shop-ig" className="h-11 sm:h-10" placeholder="@nomeprofilo o link" value={f.shop_instagram ?? ""} onInput={set("shop_instagram")} /></div>
+            <div className="space-y-1.5"><Label htmlFor="shop-fb">Facebook</Label><Input id="shop-fb" className="h-11 sm:h-10" placeholder="nome pagina o link" value={f.shop_facebook ?? ""} onInput={set("shop_facebook")} /></div>
+            <div className="space-y-1.5"><Label htmlFor="shop-tt">TikTok</Label><Input id="shop-tt" className="h-11 sm:h-10" placeholder="@nomeprofilo o link" value={f.shop_tiktok ?? ""} onInput={set("shop_tiktok")} /></div>
+            <div className="space-y-1.5"><Label htmlFor="shop-yt">YouTube</Label><Input id="shop-yt" className="h-11 sm:h-10" placeholder="@nomecanale o link" value={f.shop_youtube ?? ""} onInput={set("shop_youtube")} /></div>
             <div className="space-y-1.5"><Label htmlFor="shop-email">Email per le richieste</Label><Input id="shop-email" type="email" className="h-11 sm:h-10" placeholder={account.email} value={f.shop_email ?? ""} onInput={set("shop_email")} /></div>
             <div className="space-y-1.5"><Label htmlFor="shop-address">Indirizzo</Label><Input id="shop-address" className="h-11 sm:h-10" value={f.shop_address ?? ""} onInput={set("shop_address")} /></div>
           </div>

@@ -248,3 +248,7 @@ Sulla pagina pubblica del negozio compare un pulsante "Chiedi all'assistente": i
 - **Limiti e costi**: 20 domande all'ora per visitatore, tetto giornaliero per negozio, messaggi di massimo 500 caratteri, ultimi 10 turni, risposte brevi (400 token). Nessuna conversazione viene salvata; solo contatori anonimi in `_meta`.
 - **Privacy**: la pagina privacy del negozio cita l'assistente solo quando è attivo, e la chat avvisa di non scrivere dati personali.
 - Schema v14: colonne `accounts.ai_enabled` e `accounts.ai_notes`.
+
+## Social del negozio
+
+Il titolare inserisce Instagram, Facebook, TikTok e YouTube in Impostazioni → Pagina e prenotazioni (basta `@nomeprofilo` o il link del profilo). Il sito li normalizza in un link `https://www.<rete>.com/...` e accetta solo i domini della rete scelta (niente link verso altri siti). Sulla pagina pubblica compaiono come icone tonde "Seguici" nella scheda "Dove e quando"; l'assistente virtuale li conosce. Schema v15: colonne `accounts.shop_instagram/facebook/tiktok/youtube`. In dashboard la checklist suggerisce "Collega i tuoi social".

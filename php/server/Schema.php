@@ -23,7 +23,7 @@ namespace App;
  */
 final class Schema
 {
-    public const VERSION = 14;
+    public const VERSION = 15;
 
     /** Tabelle i cui dati appartengono a un negozio. */
     private const OWNED = ['clients', 'staff', 'services', 'appointments', 'blocked_slots', 'products', 'working_hours'];
@@ -88,6 +88,14 @@ final class Schema
             if (!$db->columnExists('accounts', 'ai_notes')) {
                 $db->exec("ALTER TABLE accounts ADD COLUMN ai_notes VARCHAR(2000) NOT NULL DEFAULT ''");
             }
+            $db->metaSet('schema_version', '14');
+        }
+        if ($version < 15) {
+            foreach (['shop_instagram', 'shop_facebook', 'shop_tiktok', 'shop_youtube'] as $col) {
+                if (!$db->columnExists('accounts', $col)) {
+                    $db->exec("ALTER TABLE accounts ADD COLUMN $col VARCHAR(255) NOT NULL DEFAULT ''");
+                }
+            }
             $db->metaSet('schema_version', (string)self::VERSION);
         }
     }
@@ -139,6 +147,10 @@ final class Schema
                 cover_mime VARCHAR(32) NOT NULL DEFAULT '',
                 cover_data MEDIUMTEXT NULL,
                 review_url VARCHAR(500) NOT NULL DEFAULT '',
+                shop_instagram VARCHAR(255) NOT NULL DEFAULT '',
+                shop_facebook VARCHAR(255) NOT NULL DEFAULT '',
+                shop_tiktok VARCHAR(255) NOT NULL DEFAULT '',
+                shop_youtube VARCHAR(255) NOT NULL DEFAULT '',
                 ai_enabled $int NOT NULL DEFAULT 0,
                 ai_notes VARCHAR(2000) NOT NULL DEFAULT '',
                 trial_mail_stage $int NOT NULL DEFAULT 0,

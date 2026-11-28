@@ -511,10 +511,10 @@ foreach ([
     $old->exec($sql);
 }
 Schema::ensure($old);
-check('migrazione: versione e tabella account', $old->metaGet('schema_version') === '14' && $old->tableExists('accounts') && $old->tableExists('categories') && $old->columnExists('clients', 'account_id'));
+check('migrazione: versione e tabella account', $old->metaGet('schema_version') === '15' && $old->tableExists('accounts') && $old->tableExists('categories') && $old->columnExists('clients', 'account_id'));
 check('migrazione: dati esistenti senza proprietario', Schema::hasUnownedData($old));
 Schema::ensure($old);
-check('migrazione ripetibile', $old->metaGet('schema_version') === '14');
+check('migrazione ripetibile', $old->metaGet('schema_version') === '15');
 $first = Auth::register($old, ['trial_days' => 30], 'Salone Giulia', 'parrucchiere', 'giulia@example.com', 'password123');
 check('primo negozio eredita i dati', $first['ok'] && !Schema::hasUnownedData($old)
     && $old->row('SELECT COUNT(*) AS c FROM clients WHERE account_id = ?', [$first['id']])['c'] === 1
@@ -1028,7 +1028,7 @@ $old8->exec("DELETE FROM categories WHERE cat_key IN ('dentista', 'autoscuola')"
 $old8->exec("UPDATE categories SET label = 'Dentista mio' WHERE cat_key = 'veterinario'");
 $old8->metaSet('schema_version', '8');
 Schema::ensure($old8);
-check('migrazione 9: aggiunge solo le mancanti', $old8->metaGet('schema_version') === '14' && $old8->row("SELECT id FROM categories WHERE cat_key = 'autoscuola'") !== null && $old8->row("SELECT label FROM categories WHERE cat_key = 'veterinario'")['label'] === 'Dentista mio' && (int)$old8->row("SELECT COUNT(*) AS n FROM categories")['n'] === 22 && (int)$old8->row("SELECT sort_order AS s FROM categories WHERE cat_key = 'altro'")['s'] === (int)$old8->row("SELECT MAX(sort_order) AS s FROM categories")['s']);
+check('migrazione 9: aggiunge solo le mancanti', $old8->metaGet('schema_version') === '15' && $old8->row("SELECT id FROM categories WHERE cat_key = 'autoscuola'") !== null && $old8->row("SELECT label FROM categories WHERE cat_key = 'veterinario'")['label'] === 'Dentista mio' && (int)$old8->row("SELECT COUNT(*) AS n FROM categories")['n'] === 22 && (int)$old8->row("SELECT sort_order AS s FROM categories WHERE cat_key = 'altro'")['s'] === (int)$old8->row("SELECT MAX(sort_order) AS s FROM categories")['s']);
 check('categorie: nuova', \App\Categories::save($db, 0, ['label' => 'Fisioterapia', 'staff_title' => 'Fisioterapista', 't_staffs' => 'Terapisti', 'services' => "Seduta | Trattamento manuale | 45 | 50,5 | Trattamenti\nValutazione | | 30 | 0", 'active' => '1']) === null);
 $fis = \App\Categories::get('fisioterapia');
 check('categorie: servizi letti dal testo', $fis['label'] === 'Fisioterapia' && count($fis['services']) === 2 && $fis['services'][0][3] === 50.5 && $fis['services'][0][2] === 45 && $fis['terms']['staffs'] === 'Terapisti' && $fis['terms']['service'] === 'servizio');
@@ -1151,6 +1151,35 @@ $first = \App\Shop::photoIds($db, $gid)[0];
 check('galleria: foto leggibile solo dal suo negozio', \App\Shop::photo($db, $gid, $first) !== null && \App\Shop::photo($db, $gid + 1, $first) === null);
 [, $d] = call($gapi, 'PUT', '/api/account', [], ['remove_photo' => $first]);
 check('galleria: foto tolta', count($d['account']['photos']) === 7);
+// ── Social del negozio ───────────────────────────────────────────────
+check('social: @nome → link Instagram', \App\Shop::socialUrl('instagram', '@salone.manu') === 'https://www.instagram.com/salone.manu');
+check('social: nome semplice → Facebook', \App\Shop::socialUrl('facebook', 'SaloneManu') === 'https://www.facebook.com/SaloneManu');
+check('social: @nome → TikTok e YouTube', \App\Shop::socialUrl('tiktok', 'manu') === 'https://www.tiktok.com/@manu' && \App\Shop::socialUrl('youtube', '@manu') === 'https://www.youtube.com/@manu');
+check('social: link completo normalizzato (https, senza query)', \App\Shop::socialUrl('instagram', 'http://instagram.com/manu/?igsh=abc') === 'https://www.instagram.com/manu');
+check('social: dominio mobile ammesso', \App\Shop::socialUrl('facebook', 'https://m.facebook.com/pg/manu/') === 'https://www.facebook.com/pg/manu');
+check('social: vuoto resta vuoto', \App\Shop::socialUrl('instagram', '  ') === '');
+check('social: altri siti rifiutati', \App\Shop::socialUrl('instagram', 'https://evil.com/manu') === null && \App\Shop::socialUrl('instagram', 'https://instagram.com.evil.com/x') === null);
+check('social: schemi pericolosi rifiutati', \App\Shop::socialUrl('instagram', 'javascript:alert(1)') === null && \App\Shop::socialUrl('facebook', 'https://facebook.com/a b') === null);
+check('social: rete sconosciuta rifiutata', \App\Shop::socialUrl('myspace', 'manu') === null);
+$sdb = newDb();
+$sid = addAccount($sdb, 'soc@example.com', 'parrucchiere');
+$sapi = new Api($sdb, $sid, []);
+call($sapi, 'PUT', '/api/account', [], ['shop_instagram' => '@salone.manu', 'shop_facebook' => 'https://facebook.com/SaloneManu/', 'shop_tiktok' => '', 'shop_youtube' => '@manutv']);
+$sa = Auth::account($sdb, $sid);
+check('social: salvati normalizzati', $sa['shop_instagram'] === 'https://www.instagram.com/salone.manu' && $sa['shop_facebook'] === 'https://www.facebook.com/SaloneManu' && $sa['shop_tiktok'] === '' && $sa['shop_youtube'] === 'https://www.youtube.com/@manutv');
+[$st, ] = call($sapi, 'PUT', '/api/account', [], ['shop_instagram' => 'https://evil.com/x']);
+check('social: link non valido → errore 400 e nulla cambia', $st === 400 && Auth::account($sdb, $sid)['shop_instagram'] === 'https://www.instagram.com/salone.manu');
+[, $sd] = call($sapi, 'GET', '/api/account');
+check('social: esposti al client', ($sd['account']['shop_instagram'] ?? '') === 'https://www.instagram.com/salone.manu');
+$pgs = \App\Shop::page([], $sa, [], [], true);
+check('pagina: icone social presenti', str_contains($pgs, 'Seguici') && str_contains($pgs, 'href="https://www.instagram.com/salone.manu"') && str_contains($pgs, 'https://www.youtube.com/@manutv') && !str_contains($pgs, 'tiktok.com'));
+check('pagina: social con rel sicuro', str_contains($pgs, 'rel="noopener noreferrer me"'));
+$sa0 = $sa; $sa0['shop_instagram'] = $sa0['shop_facebook'] = $sa0['shop_youtube'] = '';
+check('pagina: senza social niente riga "Seguici"', !str_contains(\App\Shop::page([], $sa0, [], [], true), 'Seguici'));
+$sa1 = $sa; $sa1['shop_instagram'] = 'javascript:alert(1)';
+check('pagina: valore corrotto nel database non diventa un link', !str_contains(\App\Shop::page([], $sa1, [], [], true), 'javascript:'));
+check('social: schema aggiornato', $sdb->metaGet('schema_version') === '15');
+
 // ── Assistente virtuale ──────────────────────────────────────────────
 fwrite(STDOUT, "Assistente virtuale\n");
 $adb = newDb();

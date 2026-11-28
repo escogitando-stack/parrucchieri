@@ -19,6 +19,7 @@ export function SetupChecklist() {
   const items: { done: boolean; label: string; to: string }[] = [
     { done: !!(account.shop_phone || account.shop_whatsapp), label: "Aggiungi un telefono o WhatsApp", to: "/settings" },
     { done: !!account.shop_address, label: "Aggiungi l'indirizzo", to: "/settings" },
+    { done: !!(account.shop_instagram || account.shop_facebook || account.shop_tiktok || account.shop_youtube), label: "Collega i tuoi social", to: "/settings" },
     { done: account.has_logo, label: "Carica il logo", to: "/settings" },
     { done: !!account.shop_description, label: "Scrivi una breve descrizione", to: "/settings" },
     { done: services.some((s) => s.active && s.online), label: "Controlla che i servizi siano prenotabili online", to: "/services" },

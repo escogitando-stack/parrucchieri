@@ -44,6 +44,9 @@ final class Assistant
                 $lines[] = $label . ': ' . $v;
             }
         }
+        foreach (Shop::socialLinks($acct) as $net => $url) {
+            $lines[] = Shop::SOCIALS[$net][0] . ': ' . $url;
+        }
         $hours = Availability::hoursSummary($db, $id);
         if ($hours !== []) {
             $rows = [];

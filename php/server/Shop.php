@@ -233,6 +233,7 @@ final class Shop
         if ($review !== '') {
             $rows .= '<li><span class="ico">' . Pages::icon('sparkles') . '</span><a href="' . self::h($review) . '" target="_blank" rel="noopener">Lasciaci una recensione</a></li>';
         }
+        $rows .= self::socialRow($acct);
         $desc = trim((string)($acct['shop_description'] ?? ''));
         $contacts = $rows !== '' ? '<div class="card"><h3 class="tp-h3">Dove e quando</h3><ul class="contact-list">' . $rows . '</ul></div>' : '';
 
@@ -331,6 +332,73 @@ final class Shop
         $footer = 'Prenotazioni gestite con <a href="/">' . self::h((string)($cfg['site_name'] ?? 'Appuntamenti4me')) . '</a>';
         $body = '<div class="shop tp">' . $head_html . '<div class="shop-grid" id="prenota"><div>' . $book . '</div><div>' . $contacts . '</div></div></div>' . $script;
         return Pages::layout($cfg, $name, $body, false, false, '', $head, $brand, $footer);
+    }
+
+    /** Reti social supportate: etichetta, host ammessi, come si costruisce il link da un semplice @nome. */
+    public const SOCIALS = [
+        'instagram' => ['Instagram', ['instagram.com'], 'https://www.instagram.com/%s'],
+        'facebook' => ['Facebook', ['facebook.com', 'fb.com'], 'https://www.facebook.com/%s'],
+        'tiktok' => ['TikTok', ['tiktok.com'], 'https://www.tiktok.com/@%s'],
+        'youtube' => ['YouTube', ['youtube.com', 'youtu.be'], 'https://www.youtube.com/@%s'],
+    ];
+
+    /**
+     * Porta un link o un @nome al link completo (https) della rete scelta. '' se vuoto, null se non valido.
+     * Si accettano solo i domini della rete indicata: niente link verso altri siti.
+     */
+    public static function socialUrl(string $net, string $raw): ?string
+    {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return '';
+        }
+        if (!isset(self::SOCIALS[$net])) {
+            return null;
+        }
+        [, $hosts, $tpl] = self::SOCIALS[$net];
+        if (preg_match('/^@?([A-Za-z0-9._-]{1,60})$/', $raw, $m)) {
+            return sprintf($tpl, $m[1]);
+        }
+        if (!preg_match('#^(?:https?://)?([A-Za-z0-9.-]+)(/[^\s?\#]*)?(?:\?[^\s\#]*)?(?:\#\S*)?$#', $raw, $m)) {
+            return null;
+        }
+        $host = strtolower((string)preg_replace('/^(www|m|it-it|mobile)\./i', '', $m[1]));
+        if (!in_array($host, $hosts, true) || mb_strlen($raw) > 250) {
+            return null;
+        }
+        $path = rtrim((string)($m[2] ?? ''), '/');
+        return 'https://www.' . $host . ($path === '' ? '' : $path);
+    }
+
+    /** @return array<string,string> rete → link valido per le reti compilate dal negozio */
+    public static function socialLinks(array $acct): array
+    {
+        $out = [];
+        foreach (array_keys(self::SOCIALS) as $net) {
+            $u = self::socialUrl($net, (string)($acct['shop_' . $net] ?? ''));
+            if ($u !== null && $u !== '') {
+                $out[$net] = $u;
+            }
+        }
+        return $out;
+    }
+
+    /** Icone tonde dei social: riga "Seguici" nella pagina del negozio. */
+    private static function socialRow(array $acct): string
+    {
+        $svg = [
+            'instagram' => '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r=".9" fill="currentColor" stroke="none"/>',
+            'facebook' => '<path d="M14 8h3V4.5h-3A4.5 4.5 0 0 0 9.5 9v2.5H7V15h2.5v6H13v-6h2.8l.7-3.5H13V9a1 1 0 0 1 1-1z"/>',
+            'tiktok' => '<path d="M14 3v11.2a3.2 3.2 0 1 1-3.2-3.2"/><path d="M14 3c.4 2.6 2 4.2 4.8 4.4"/>',
+            'youtube' => '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9.2v5.6l5-2.8z" fill="currentColor" stroke="none"/>',
+        ];
+        $links = '';
+        foreach (self::socialLinks($acct) as $net => $url) {
+            $label = self::SOCIALS[$net][0];
+            $links .= '<a class="tp-soc" href="' . self::h($url) . '" target="_blank" rel="noopener noreferrer me" aria-label="' . self::h($label) . '" title="' . self::h($label) . '">'
+                . '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $svg[$net] . '</svg></a>';
+        }
+        return $links === '' ? '' : '<li class="tp-social"><b>Seguici</b><span>' . $links . '</span></li>';
     }
 
     /** Chat dell'assistente virtuale: bottone in basso a destra e pannello con la conversazione. */
@@ -484,7 +552,7 @@ html body footer,html body footer a{color:var(--muted)}
 .tp .card{background:var(--surface);border-color:var(--line);color:var(--ink);border-radius:20px}
 .tp .card p,.tp .hint,.tp label.svc small,.tp .contact-list small{color:var(--muted)}
 .tp .ico{background:var(--soft);color:var(--acc)}
-.tp .contact-list li{border-color:var(--line)}
+.tp .contact-list li{border-color:var(--line)}.tp-social{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.tp-social>span{display:flex;gap:8px}.tp-soc{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--soft);color:var(--acc);border:1px solid var(--line);transition:transform .15s}.tp-soc:hover{transform:translateY(-2px)}
 .tp input,.tp select,.tp textarea{background:var(--surface);color:var(--ink);border-color:var(--line)}
 .tp label.svc,.tp .slots button,.tp .cal-head button{background:var(--surface);color:var(--ink);border-color:var(--line)}
 .tp .slots button.sel{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}

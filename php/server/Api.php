@@ -233,6 +233,10 @@ final class Api
             'shop_phone' => $acct['shop_phone'],
             'shop_whatsapp' => $acct['shop_whatsapp'],
             'shop_email' => $acct['shop_email'],
+            'shop_instagram' => (string)($acct['shop_instagram'] ?? ''),
+            'shop_facebook' => (string)($acct['shop_facebook'] ?? ''),
+            'shop_tiktok' => (string)($acct['shop_tiktok'] ?? ''),
+            'shop_youtube' => (string)($acct['shop_youtube'] ?? ''),
             'shop_address' => $acct['shop_address'],
             'shop_description' => $acct['shop_description'],
             'shop_hours' => $acct['shop_hours'],
@@ -291,6 +295,19 @@ final class Api
         if ($email !== null && $email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new HttpError(400, 'L\'email del negozio non è valida');
         }
+        $social = [];
+        foreach (Shop::SOCIALS as $net => [$label]) {
+            $raw = $this->text($b, 'shop_' . $net, 255);
+            if ($raw === null) {
+                $social['shop_' . $net] = null;
+                continue;
+            }
+            $u = Shop::socialUrl($net, $raw);
+            if ($u === null) {
+                throw new HttpError(400, "Il link $label non è valido: scrivi @nomeprofilo oppure l'indirizzo completo del profilo.");
+            }
+            $social['shop_' . $net] = $u;
+        }
         $slot = $this->optInt($b, 'slot_minutes');
         if ($slot !== null && !in_array($slot, [10, 15, 20, 30, 45, 60], true)) {
             throw new HttpError(400, 'Intervallo tra gli orari non valido');
@@ -313,6 +330,7 @@ final class Api
             'category' => $category,
             'slug' => $slug,
             'shop_email' => $email,
+        ] + $social + [
             'shop_phone' => $this->text($b, 'shop_phone', 64),
             'shop_whatsapp' => $this->text($b, 'shop_whatsapp', 64),
             'shop_address' => $this->text($b, 'shop_address', 255),
