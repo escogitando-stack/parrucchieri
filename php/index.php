@@ -214,7 +214,7 @@ if (preg_match('#^/disiscrivi/([a-f0-9]{32})$#', $path, $mm) && $demoShop === nu
         echo AgentPages::unsubscribed($cfg, true);
         exit;
     }
-    echo Pages::layout($cfg, 'Disiscrizione', '<form class="box" method="post" action="/disiscrivi/' . $mm[1] . '"><h1>Non vuoi ricevere altre email?</h1><p class="sub">Conferma e non riceverai più email di presentazione di Appuntamenti4me da questo agente.</p><button class="btn" type="submit">Conferma la disiscrizione</button></form>', true, false, null, '<meta name="robots" content="noindex, nofollow">');
+    echo Pages::layout($cfg, 'Disiscrizione', '<form class="box" method="post" action="/disiscrivi/' . $mm[1] . '"><h1>Non vuoi ricevere altre email?</h1><p class="sub">Conferma e non riceverai più email di presentazione di Appuntamenti4me da questo agente.</p><button class="btn" type="submit">Conferma disiscrizione</button></form>', true, false, null, '<meta name="robots" content="noindex, nofollow">');
     exit;
 }
 
@@ -321,10 +321,10 @@ if ($path === '/registrati' || $path === '/register') {
         echo Pages::closed($cfg);
         exit;
     }
-    // Arrivato dal link di un agente (?ag=CODICE): il codice resta in memoria fino alla registrazione.
+    // Arrivato dal link di un agente (?ag=CODICE): il codice resta in memoria (sessione + cookie tecnico di 90 giorni) fino alla registrazione.
     Auth::start();
     if (isset($_GET['ag']) && ($agRef = Agents::byCode($db, (string)$_GET['ag'])) !== null) {
-        $_SESSION['agent_ref'] = (string)$agRef['code'];
+        Agents::rememberRef((string)$agRef['code']);
     }
     if ($method === 'POST') {
         $old = [
@@ -348,13 +348,14 @@ if ($path === '/registrati' || $path === '/register') {
             if ($agCode !== null) {
                 Agents::assign($db, (int)$result['id'], (int)$agCode['id']);
             }
+            Agents::forgetRef();
             redirect('/');
         }
         http_response_code(400);
         echo Pages::register($cfg, $result['error'] ?? 'Registrazione non riuscita.', $old);
         exit;
     }
-    echo Pages::register($cfg, null, ['agent_code' => (string)($_SESSION['agent_ref'] ?? '')]);
+    echo Pages::register($cfg, null, ['agent_code' => Agents::rememberedRef($db)]);
     exit;
 }
 
@@ -1002,6 +1003,7 @@ if ($path === '/abbonamento/codice-agente' && $method === 'POST') {
         AgentPages::flash('Il codice agente non esiste: controlla di averlo scritto giusto.', false);
     } else {
         Agents::assign($db, $accountId, (int)$agentNew['id']);
+        Agents::forgetRef();
         AgentPages::flash('Fatto: il tuo account è collegato a ' . $agentNew['name'] . '.');
     }
     redirect('/abbonamento#agente');
@@ -1047,7 +1049,7 @@ if ($path === '/abbonamento' || $path === '/abbonamento/acquista' || $path === '
     if ($fMsg !== '') {
         $fOk ? $notice = $fMsg : $error = $fMsg;
     }
-    echo Pages::billing($cfg, $acct, $plan, $notice, $error, App\Plans::active($db), Auth::isAdmin($cfg, $acct) ? '' : AgentPages::billingBox($db, Auth::account($db, $accountId) ?? $acct, Admin::csrfToken()));
+    echo Pages::billing($cfg, $acct, $plan, $notice, $error, App\Plans::active($db), Auth::isAdmin($cfg, $acct) ? '' : AgentPages::billingBox($db, Auth::account($db, $accountId) ?? $acct, Admin::csrfToken(), Agents::rememberedRef($db)));
     exit;
 }
 

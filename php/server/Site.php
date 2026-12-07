@@ -200,6 +200,7 @@ I cookie sono piccoli file che il sito salva nel browser per funzionare o per ri
 ## Cookie tecnici (sempre attivi)
 - appuntamenti: cookie di sessione che ti tiene collegato al tuo account e protegge i moduli. Durata: fino a 30 giorni.
 - a4m_consent: ricorda le tue scelte sui cookie. Durata: 6 mesi.
+- a4m_agente: se arrivi dal link di un nostro agente, ricorda il suo codice per collegarlo al tuo account quando ti registri; viene cancellato appena l'account è collegato. Durata: 90 giorni.
 Questi cookie sono necessari al funzionamento del sito e non richiedono consenso.
 
 ## Cookie statistici e di marketing

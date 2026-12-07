@@ -291,6 +291,7 @@ final class AgentPages
             . '<div class="stat"><b>' . Agents::euro($T['maturate']) . '</b><span>provvigioni maturate</span></div>'
             . '<div class="stat"><b>' . Agents::euro($T['liquidate']) . '</b><span>già liquidate</span></div>'
             . '<div class="stat hl"><b>' . Agents::euro($T['da_liquidare']) . '</b><span>da riscuotere</span></div></div>'
+            . ($T['da_liquidare'] < 0 ? '<p class="hint" style="margin:-6px 0 14px">Il saldo è negativo per uno storno da rimborso: verrà scalato dal prossimo pagamento delle tue provvigioni.</p>' : '')
 
             . '<div class="card"><h2>Il tuo codice agente: <span class="agcode">' . self::h((string)$g['code']) . '</span></h2>'
             . '<p>Dallo ai tuoi clienti: lo inseriscono quando si registrano o dopo, nella pagina Abbonamento. Oppure manda il tuo link, che ha il codice già inserito: chi si registra da qui diventa tuo cliente.</p>'
@@ -380,12 +381,10 @@ final class AgentPages
             return $c['plan']['state'] === 'expired';
         }));
         if ($renew) {
-            $html .= '<div class="card"><h2>Da seguire</h2><p class="hint" style="margin:0 0 8px">Prove in scadenza, rinnovi vicini o abbonamenti scaduti: una telefonata aiuta.</p><div class="tbl"><table><tbody>';
+            $html .= '<div class="card"><h2>Da seguire</h2><p class="hint" style="margin:0 0 8px">Prove in scadenza, rinnovi vicini o abbonamenti scaduti: un contatto aiuta.</p><div class="tbl"><table><tbody>';
             foreach ($renew as $c) {
                 [$st, $col] = Agents::clientState($c);
-                $tel = (string)($c['shop_phone'] ?: $c['shop_whatsapp']);
-                $html .= '<tr><td><b>' . self::h((string)$c['business_name']) . '</b><small>' . self::h((string)$c['email']) . '</small></td><td><span class="badge ' . $col . '">' . self::h($st) . '</span></td>'
-                    . '<td class="num">' . ($tel !== '' ? '<a class="mini" style="text-decoration:none" href="tel:' . self::h($tel) . '">Chiama</a>' : '') . '</td></tr>';
+                $html .= '<tr><td><b>' . self::h((string)$c['business_name']) . '</b></td><td><span class="badge ' . $col . '">' . self::h($st) . '</span></td></tr>';
             }
             $html .= '</tbody></table></div></div>';
         }
@@ -398,8 +397,7 @@ final class AgentPages
             $html .= '<div class="tbl"><table><thead><tr><th>Cliente</th><th>Contratto</th><th class="num">Incassato</th><th class="num">Tua provvigione</th></tr></thead><tbody>';
             foreach ($cl as $c) {
                 [$st, $col] = Agents::clientState($c);
-                $tel = (string)($c['shop_phone'] ?: $c['shop_whatsapp']);
-                $html .= '<tr><td><b>' . self::h((string)$c['business_name']) . '</b><small>' . self::h((string)$c['email']) . ($tel !== '' ? ' · <a href="tel:' . self::h($tel) . '">' . self::h($tel) . '</a>' : '') . '</small><small>tuo cliente dal ' . self::d((string)($c['agent_since'] ?: $c['created_at'])) . '</small></td>'
+                $html .= '<tr><td><b>' . self::h((string)$c['business_name']) . '</b><small>tuo cliente dal ' . self::d((string)($c['agent_since'] ?: $c['created_at'])) . '</small></td>'
                     . '<td><span class="badge ' . $col . '">' . self::h($st) . '</span></td><td class="num">' . Agents::euro($c['incassato']) . '</td><td class="num"><b>' . Agents::euro($c['provv']) . '</b></td></tr>';
             }
             $html .= '<tr><td colspan="2" style="text-align:right;font-weight:600">Totale</td><td class="num"><b>' . Agents::euro($T['incassato']) . '</b></td><td class="num"><b>' . Agents::euro($T['maturate']) . '</b></td></tr></tbody></table></div>';
@@ -426,7 +424,7 @@ final class AgentPages
             foreach ($pg as $p) {
                 $html .= '<tr><td>' . self::d((string)$p['paid_at']) . '</td><td>' . self::h((string)$p['business']) . '<small>' . self::h((string)$p['note']) . ($p['status'] === 'refunded' ? ' · rimborsato' : ((float)$p['refunded'] > 0 ? ' · rimborsato in parte' : '')) . '</small></td>'
                     . '<td class="num">' . ($p['source'] === 'storno' ? '—' : Agents::euro((float)$p['net'])) . '</td><td class="num"><b>' . Agents::euro((float)$p['commission']) . '</b></td>'
-                    . '<td>' . ($p['commission_paid_at'] !== '' ? '<span class="badge b-active">Liquidata il ' . self::d((string)$p['commission_paid_at']) . '</span>' : ((float)$p['commission'] == 0.0 ? '<span class="badge b-suspended">Nessuna</span>' : '<span class="badge b-trial">Da riscuotere</span>')) . '</td></tr>';
+                    . '<td>' . ($p['commission_paid_at'] !== '' ? '<span class="badge b-active">Liquidata il ' . self::d((string)$p['commission_paid_at']) . '</span>' : ((float)$p['commission'] == 0.0 ? '<span class="badge b-suspended">Nessuna</span>' : ((float)$p['commission'] < 0 ? '<span class="badge b-expired">Da scalare</span><small>Storno da rimborso: verrà scalato dal prossimo pagamento</small>' : '<span class="badge b-trial">Da riscuotere</span>'))) . '</td></tr>';
             }
             $html .= '</tbody></table></div></div>';
         }
@@ -457,7 +455,7 @@ final class AgentPages
     // ── Pagina Abbonamento del negozio ───────────────────────────────
 
     /** Riquadro "Codice agente" nella pagina Abbonamento. @param array<string,mixed> $acct */
-    public static function billingBox(Db $db, array $acct, string $csrf): string
+    public static function billingBox(Db $db, array $acct, string $csrf, string $prefill = ''): string
     {
         $g = !empty($acct['agent_id']) ? Agents::find($db, (int)$acct['agent_id']) : null;
         $box = '<div class="box" id="agente" style="background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:22px;margin:0 0 20px">';
@@ -466,7 +464,7 @@ final class AgentPages
         }
         return $box . '<h3 style="margin:0 0 6px;font-size:17px">Hai un codice agente?</h3><p style="margin:0 0 4px;color:#57534e;font-size:14px">Se qualcuno ti ha consigliato Appuntamenti4me, inserisci il suo codice: resterà il tuo riferimento.</p>'
             . '<form method="post" action="/abbonamento/codice-agente" style="margin:0"><input type="hidden" name="csrf" value="' . self::h($csrf) . '">'
-            . '<label for="agc">Codice agente</label><input id="agc" name="codice" maxlength="30" autocapitalize="characters" autocomplete="off" spellcheck="false" required data-agcheck>'
+            . '<label for="agc">Codice agente</label><input id="agc" name="codice" value="' . self::h($prefill) . '" maxlength="30" autocapitalize="characters" autocomplete="off" spellcheck="false" required data-agcheck>'
             . '<p class="hint" data-agmsg style="font-size:13px;color:#78716c;margin:4px 0 0">Lo trovi nel messaggio che ti ha mandato l\'agente.</p>'
             . '<button class="btn alt" type="submit" style="width:100%;margin-top:12px">Collega il codice</button></form></div>'
             . '<style>.hint.okc{color:#15803d!important}.hint.noc{color:#b91c1c!important}</style>' . self::codeCheckJs();
@@ -536,7 +534,7 @@ final class AgentPages
                 Agents::refresh($db);
                 $n = Agents::settle($db, $id, (string)($post['data'] ?? ''));
                 $log('agent_settle', $id, (string)$g['name']);
-                self::flash($n ? "Segnate come liquidate le provvigioni di $n pagamenti." : 'Non ci sono provvigioni da liquidare.', $n > 0);
+                self::flash($n ? "Segnate come liquidate le provvigioni di $n pagamenti." : 'Non ci sono provvigioni da liquidare (il saldo è zero o negativo per uno storno: si scala dalla prossima liquidazione).', $n > 0);
                 break;
             case 'annulla_liquida':
                 Agents::unsettle($db, $id, (int)($post['pid'] ?? 0));
@@ -661,7 +659,7 @@ final class AgentPages
 
         // provvigioni
         $html .= '<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">Provvigioni</h2>'
-            . ($T['da_liquidare'] != 0.0 ? $f('liquida', '<input type="date" name="data" value="' . date('Y-m-d') . '" style="width:auto;height:36px;font-size:14px;margin-right:6px"><button class="mini" style="background:#be185d;color:#fff">Segna liquidate · ' . Agents::euro($T['da_liquidare']) . '</button>', 'Segnare come pagate all\'agente tutte le provvigioni da liquidare (' . Agents::euro($T['da_liquidare']) . ')?') : '') . '</div>';
+            . ($T['da_liquidare'] > 0 ? $f('liquida', '<input type="date" name="data" value="' . date('Y-m-d') . '" style="width:auto;height:36px;font-size:14px;margin-right:6px"><button class="mini" style="background:#be185d;color:#fff">Segna liquidate · ' . Agents::euro($T['da_liquidare']) . '</button>', 'Segnare come pagate all\'agente tutte le provvigioni da liquidare (' . Agents::euro($T['da_liquidare']) . ')?') : ($T['da_liquidare'] < 0 ? '<span class="hint">Saldo negativo per uno storno da rimborso: si scala dalla prossima liquidazione.</span>' : '')) . '</div>';
         if (!$pg) {
             $html .= '<p class="hint" style="margin-top:10px">Ancora nessun incasso dai clienti di questo agente.</p>';
         } else {
@@ -730,7 +728,7 @@ final class AgentPages
             . '<label>Codice agente<input name="code" value="' . $v('code') . '" style="text-transform:uppercase"></label><label>Azienda<input name="company" value="' . $v('company') . '"></label>'
             . '<label>Zona<input name="city" value="' . $v('city') . '"></label>'
             . '<label style="grid-column:1/-1">Note (solo per te)<textarea name="notes" rows="2">' . $v('notes') . '</textarea></label></div>'
-            . '<label class="check"><input type="checkbox" name="active" value="1"' . ((int)$g['active'] ? ' checked' : '') . '> <span><b>Attivo</b>: se lo disattivi, la sua area e il suo codice smettono di funzionare; clienti e provvigioni restano.</span></label>'
+            . '<label class="check"><input type="checkbox" name="active" value="1"' . ((int)$g['active'] ? ' checked' : '') . '> <span><b>Attivo</b>: se lo disattivi, la sua area, il suo link e il suo codice smettono di funzionare e i nuovi pagamenti dei suoi clienti non maturano provvigione. I clienti restano collegati a lui e le provvigioni già maturate si possono liquidare; se lo riattivi riprende a guadagnare dai pagamenti successivi.</span></label>'
             . '<p class="hint">La nuova percentuale vale per i prossimi incassi; quelli già registrati restano con la percentuale di allora.</p>'
             . '<p style="margin:12px 0 0"><button class="btn" type="submit" style="padding:10px 18px">Salva</button></p></form>'
             . (!$pg ? '<div style="margin-top:12px">' . $f('elimina', '<button class="mini danger">Elimina agente</button>', 'Eliminare l\'agente ' . $g['name'] . '? I suoi negozi restano senza agente.') . '</div>' : '')

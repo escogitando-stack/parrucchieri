@@ -1581,6 +1581,38 @@ $m16->metaSet('schema_version', '16');
 \App\Schema::ensure($m16);
 check('migrazione 17: aggiunge le tabelle degli agenti', $m16->tableExists('agents') && $m16->tableExists('payments') && $m16->metaGet('schema_version') === '17');
 
+fwrite(STDOUT, "Agenti: allineamento\n");
+$xdb = newDb();
+$xg = Agents::find($xdb, (int)Agents::save($xdb, 0, ['name' => 'Elena Verdi', 'email' => 'elena@example.com', 'code' => 'ELENA'], 'sito')['id']);
+check('agenti: iscritto dal sito subito attivo al 10%', (int)$xg['active'] === 1 && (float)$xg['percent'] === 10.0);
+$xa = addAccount($xdb, 'priv@example.com', 'parrucchiere');
+$xdb->exec("UPDATE accounts SET shop_phone = '3339998887', business_name = 'Salone Privato' WHERE id = ?", [$xa]);
+Agents::assign($xdb, $xa, (int)$xg['id']);
+$p1 = Agents::recordPayment($xdb, $xa, 'stripe', 'x_in_1', 122.0, null, date('Y-m-d'));
+Agents::save($xdb, (int)$xg['id'], ['name' => 'Elena Verdi', 'email' => 'elena@example.com', 'code' => 'ELENA', 'percent' => '10']); // senza active = disattivato
+$p2 = Agents::recordPayment($xdb, $xa, 'stripe', 'x_in_2', 122.0, null, date('Y-m-d'));
+$r2 = $xdb->row('SELECT * FROM payments WHERE id = ?', [$p2]);
+check('agenti: disattivato, il nuovo pagamento non matura provvigione', (float)$r2['commission'] === 0.0 && (int)$r2['agent_id'] === (int)$xg['id']);
+check('agenti: disattivato, il cliente resta collegato', (int)$xdb->row('SELECT agent_id FROM accounts WHERE id = ?', [$xa])['agent_id'] === (int)$xg['id']);
+check('agenti: disattivato, codice e area non funzionano', Agents::byCode($xdb, 'ELENA') === null && Agents::byToken($xdb, (string)$xg['token']) === null);
+check('agenti: disattivato, le provvigioni maturate restano liquidabili', Agents::totals($xdb, (int)$xg['id'])['da_liquidare'] === 10.0 && Agents::settle($xdb, (int)$xg['id']) === 1);
+Agents::save($xdb, (int)$xg['id'], ['name' => 'Elena Verdi', 'email' => 'elena@example.com', 'code' => 'ELENA', 'percent' => '10', 'active' => 1]);
+Agents::refresh($xdb);
+check('agenti: riattivato, il pagamento del periodo disattivo resta senza provvigione', (float)$xdb->row('SELECT commission FROM payments WHERE id = ?', [$p2])['commission'] === 0.0);
+$p3 = Agents::recordPayment($xdb, $xa, 'stripe', 'x_in_3', 122.0, null, date('Y-m-d'));
+check('agenti: riattivato, riprende a maturare', (float)$xdb->row('SELECT commission FROM payments WHERE id = ?', [$p3])['commission'] === 10.0);
+Agents::refund($xdb, (int)$p1);
+$xt = Agents::totals($xdb, (int)$xg['id']);
+check('agenti: storno, da riscuotere = 10 − 10 = 0', $xt['da_liquidare'] === 0.0);
+Agents::settle($xdb, (int)$xg['id']);
+Agents::refund($xdb, (int)$p3);
+check('agenti: saldo negativo, la liquidazione non paga', Agents::totals($xdb, (int)$xg['id'])['da_liquidare'] === -10.0 && Agents::settle($xdb, (int)$xg['id']) === 0);
+$xg = Agents::find($xdb, (int)$xg['id']);
+$xh = AgentPages::area($xdb, $cfgA, $xg, []);
+check('agenti: area senza email né telefono dei clienti', !str_contains($xh, 'priv@example.com') && !str_contains($xh, '3339998887'));
+check('agenti: area spiega lo storno da scalare', str_contains($xh, 'verrà scalato dal prossimo pagamento'));
+check('cookie policy: cita il cookie dell\'agente', str_contains(App\Site::defaultCookie('x@example.com'), 'a4m_agente') && str_contains(App\Site::defaultCookie('x@example.com'), '90 giorni'));
+
 fwrite(STDOUT, "Assistenza WhatsApp\n");
 $sw = newDb();
 App\Site::boot($sw);

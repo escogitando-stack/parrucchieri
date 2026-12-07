@@ -162,6 +162,44 @@ final class Agents
         return preg_match('/^[a-f0-9]{48}$/', $token) ? $db->row('SELECT * FROM agents WHERE token = ? AND active = 1', [$token]) : null;
     }
 
+    /** Cookie tecnico che ricorda il codice del link ?ag= fino alla registrazione (90 giorni). */
+    public const REF_COOKIE = 'a4m_agente';
+    public const REF_DAYS = 90;
+
+    /** Ricorda il codice dell'agente (sessione + cookie tecnico HttpOnly, SameSite=Lax, Secure in https). */
+    public static function rememberRef(string $code): void
+    {
+        Auth::start();
+        $_SESSION['agent_ref'] = $code;
+        if (!headers_sent()) {
+            setcookie(self::REF_COOKIE, $code, ['expires' => time() + self::REF_DAYS * 86400, 'path' => '/', 'secure' => Auth::isHttps(), 'httponly' => true, 'samesite' => 'Lax']);
+        }
+        $_COOKIE[self::REF_COOKIE] = $code;
+    }
+
+    /** Codice ricordato (sessione o cookie), solo se l'agente esiste ed è attivo. */
+    public static function rememberedRef(Db $db): string
+    {
+        Auth::start();
+        foreach ([(string)($_SESSION['agent_ref'] ?? ''), (string)($_COOKIE[self::REF_COOKIE] ?? '')] as $c) {
+            if ($c !== '' && ($g = self::byCode($db, $c)) !== null) {
+                return (string)$g['code'];
+            }
+        }
+        return '';
+    }
+
+    /** Dimentica il codice dopo la registrazione o il collegamento. */
+    public static function forgetRef(): void
+    {
+        Auth::start();
+        unset($_SESSION['agent_ref']);
+        if (isset($_COOKIE[self::REF_COOKIE]) && !headers_sent()) {
+            setcookie(self::REF_COOKIE, '', ['expires' => time() - 3600, 'path' => '/', 'secure' => Auth::isHttps(), 'httponly' => true, 'samesite' => 'Lax']);
+        }
+        unset($_COOKIE[self::REF_COOKIE]);
+    }
+
     /** Agente attivo dal codice che scrive il cliente (spazi, minuscole e simboli non contano). @return array<string,mixed>|null */
     public static function byCode(Db $db, string $code): ?array
     {
@@ -360,8 +398,15 @@ final class Agents
             $g = !empty($acct['agent_id']) ? self::find($db, (int)$acct['agent_id']) : null;
             if ($g !== null && ($acct['agent_since'] === '' || $paidAt >= $acct['agent_since'])) {
                 $agentId = (int)$g['id'];
-                $percent = (float)$g['percent'];
-                $comm = self::commission($net, $percent);
+                if ((int)$g['active'] === 1) {
+                    $percent = (float)$g['percent'];
+                    $comm = self::commission($net, $percent);
+                } else {
+                    // agente disattivato: il cliente resta suo, ma questo pagamento non matura provvigione
+                    $percent = 0.0;
+                    $comm = 0.0;
+                    $note = trim($note . ' · agente disattivato, nessuna provvigione', ' ·');
+                }
             }
             $db->exec(
                 'INSERT INTO payments (account_id, business, source, ref, ref2, paid_at, gross, net, status, agent_id, percent, commission, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -418,7 +463,7 @@ final class Agents
     {
         $rows = $db->all(
             "SELECT p.id, p.net, p.gross, p.refunded, g.id AS gid, g.percent FROM payments p JOIN accounts a ON a.id = p.account_id JOIN agents g ON g.id = a.agent_id
-             WHERE p.agent_id IS NULL AND p.source <> 'storno' AND p.status = 'paid' AND (a.agent_since = '' OR p.paid_at >= a.agent_since)"
+             WHERE g.active = 1 AND p.agent_id IS NULL AND p.source <> 'storno' AND p.status = 'paid' AND (a.agent_since = '' OR p.paid_at >= a.agent_since)"
         );
         foreach ($rows as $r) {
             $left = (float)$r['gross'] > 0 ? (float)$r['net'] * (1 - (float)$r['refunded'] / (float)$r['gross']) : (float)$r['net'];
@@ -456,9 +501,16 @@ final class Agents
         return $db->all('SELECT * FROM payments WHERE agent_id = ? ORDER BY paid_at DESC, id DESC LIMIT ' . max(1, $limit), [$agentId]);
     }
 
-    /** Segna come pagate all'agente tutte le provvigioni da liquidare. Restituisce quante. */
+    /**
+     * Segna come pagate all'agente tutte le provvigioni da liquidare (storni compresi, che si scalano).
+     * Se il totale da liquidare non è positivo non fa nulla: non si paga mai un importo negativo.
+     * Restituisce quante righe ha segnato.
+     */
     public static function settle(Db $db, int $agentId, string $date = ''): int
     {
+        if (self::totals($db, $agentId)['da_liquidare'] <= 0) {
+            return 0;
+        }
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : date('Y-m-d');
         return $db->exec("UPDATE payments SET commission_paid_at = ? WHERE agent_id = ? AND commission_paid_at = '' AND commission IS NOT NULL AND commission <> 0", [$date, $agentId]);
     }
