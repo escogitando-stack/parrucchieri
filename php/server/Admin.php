@@ -27,7 +27,7 @@ final class Admin
     {
         $rows = $db->all(
             'SELECT a.id, a.email, a.business_name, a.category, a.shop_phone, a.shop_whatsapp, a.plan_status, a.trial_ends_at, a.paid_until, a.suspended,
-                    a.last_login_at, a.created_at, a.stripe_customer_id, a.approved, a.slug, a.shop_email,
+                    a.last_login_at, a.created_at, a.stripe_customer_id, a.approved, a.slug, a.shop_email, a.agent_id,
                     (SELECT COUNT(*) FROM clients c WHERE c.account_id = a.id) AS clients,
                     (SELECT COUNT(*) FROM appointments p WHERE p.account_id = a.id) AS appointments
              FROM accounts a ORDER BY a.id DESC'
@@ -550,6 +550,8 @@ final class Admin
         'email' => 'Email di accesso cambiata', 'deliver' => 'Demo consegnata', 'duplicate' => 'Demo creata', 'showcase' => 'Esempi della home',
         'cat_save' => 'Categoria salvata', 'cat_delete' => 'Categoria eliminata', 'plan_save' => 'Piano salvato', 'plan_delete' => 'Piano eliminato', 'trial_days' => 'Giorni di prova cambiati', 'stripe_save' => 'Chiavi Stripe salvate', 'stripe_clear' => 'Chiavi Stripe rimosse', 'stripe_test' => 'Prova collegamento Stripe',
         'backup' => 'Backup scaricato',
+        'agent_assign' => 'Agente assegnato', 'agent_new' => 'Agente creato', 'agent_save' => 'Agente modificato', 'agent_settle' => 'Provvigioni liquidate',
+        'agent_payment' => 'Incasso registrato a mano', 'agent_refund' => 'Pagamento rimborsato', 'agent_delete' => 'Agente eliminato',
     ];
 
     /**

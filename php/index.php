@@ -9,6 +9,8 @@ use App\Booking;
 use App\Shop;
 use App\Availability;
 use App\Assistant;
+use App\Agents;
+use App\AgentPages;
 
 require __DIR__ . '/server/bootstrap.php';
 
@@ -43,7 +45,7 @@ if (!empty($cfg['base_url']) && in_array($method, ['GET', 'HEAD'], true)) {
 }
 
 // Le pagine private e i link personali non vanno nei risultati di ricerca.
-if (preg_match('#^/(login|password-dimenticata|reimposta|annulla|gestisci|sposta|approva|calendario|abbonamento|admin|statistiche|pacchetti|export)(/|$)#', $path)) {
+if (preg_match('#^/(login|password-dimenticata|reimposta|annulla|gestisci|sposta|approva|calendario|abbonamento|admin|statistiche|pacchetti|export|area-agente|disiscrivi|codice-agente)(/|$)#', $path)) {
     header('X-Robots-Tag: noindex, nofollow');
 }
 
@@ -94,10 +96,125 @@ if ($demoShop === null) {
 }
 
 // Pagine di presentazione: pulsante WhatsApp visibile.
-Pages::$marketing = $demoShop === null && preg_match('#^/($|per/|contatti$|privacy-policy$|cookie-policy$|registrati$)#', $path) === 1;
+Pages::$marketing = $demoShop === null && preg_match('#^/($|per/|contatti$|privacy-policy$|cookie-policy$|registrati$|agenti$)#', $path) === 1;
 
 if ($path === '/privacy-policy' || $path === '/cookie-policy') {
     echo Pages::legal($cfg, $path === '/privacy-policy' ? 'privacy' : 'cookie');
+    exit;
+}
+
+// Agenti: pagina pubblica "Diventa agente", con il modulo di richiesta e la verifica al volo del codice scelto.
+if ($path === '/agenti' && $demoShop === null) {
+    Auth::start();
+    if (isset($_GET['codice'])) {
+        header('Content-Type: application/json; charset=utf-8');
+        $c = Agents::cleanCode((string)$_GET['codice']);
+        echo json_encode(['codice' => $c, 'errore' => Agents::codeError($db, $c)], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $sent = !empty($_SESSION['agent_req_ok']);
+    unset($_SESSION['agent_req_ok']);
+    $agErr = null;
+    $agOld = [];
+    if ($method === 'POST') {
+        foreach (['name', 'company', 'email', 'phone', 'city', 'code', 'notes', 'privacy'] as $k) {
+            $agOld[$k] = trim((string)($_POST[$k] ?? ''));
+        }
+        $agOld['email'] = strtolower($agOld['email']);
+        $agCode = Agents::cleanCode($agOld['code']);
+        if (trim((string)($_POST['website'] ?? '')) !== '') {
+            $_SESSION['agent_req_ok'] = 1;   // campo trappola per i robot: risposta uguale, nessun dato salvato
+            redirect('/agenti#modulo');
+        } elseif (!Admin::checkCsrf((string)($_POST['csrf'] ?? ''))) {
+            $agErr = 'La pagina era aperta da molto tempo: controlla i dati e premi di nuovo "Invia la richiesta".';
+        } elseif ($agOld['name'] === '' || !filter_var($agOld['email'], FILTER_VALIDATE_EMAIL)) {
+            $agErr = 'Inserisci nome e un\'email valida.';
+        } elseif ($agOld['phone'] === '' || strlen(App\Notify::digits($agOld['phone'])) < 8) {
+            $agErr = 'Inserisci un numero di cellulare valido.';
+        } elseif (($ce = Agents::codeError($db, $agCode)) !== '') {
+            $agErr = $ce;
+        } elseif ($agOld['privacy'] === '') {
+            $agErr = 'Per inviare la richiesta accetta la Privacy Policy.';
+        } elseif ((int)($_SESSION['agent_req_n'] ?? 0) >= 3) {
+            $agErr = 'Hai già inviato una richiesta: ti scriviamo a breve.';
+        } elseif ($db->row('SELECT id FROM agents WHERE email = ?', [$agOld['email']]) !== null) {
+            $_SESSION['agent_req_ok'] = 1;   // già presente: niente doppioni, stessa risposta
+            redirect('/agenti#modulo');
+        } else {
+            $_SESSION['agent_req_n'] = (int)($_SESSION['agent_req_n'] ?? 0) + 1;
+            $res = Agents::save($db, 0, ['name' => $agOld['name'], 'company' => $agOld['company'], 'email' => $agOld['email'], 'phone' => $agOld['phone'], 'city' => $agOld['city'], 'notes' => $agOld['notes'], 'code' => $agCode], 'sito');
+            if (!$res['ok']) {
+                $agErr = (string)$res['error'];
+            } else {
+                App\Notify::send($cfg, $agOld['email'], 'Abbiamo ricevuto la tua richiesta per diventare agente',
+                    'Ciao ' . $agOld['name'] . ",\n\nabbiamo ricevuto la tua richiesta per collaborare con Appuntamenti4me. Il codice agente che hai scelto è " . $agCode . ': i tuoi clienti lo inseriranno quando si registrano.'
+                    . "\n\nEntro domani ti mandiamo un'email con tutte le informazioni: come funziona la collaborazione, quanto guadagni e il link alla tua area personale."
+                    . "\n\nNel frattempo puoi guardare l'esempio da mostrare ai clienti.", 'Guarda l\'esempio', App\Notify::baseUrl($cfg) . '/esempio', Pages::contactEmail($cfg));
+                App\Notify::send($cfg, Pages::contactEmail($cfg), 'Nuovo agente dal sito: ' . $agOld['name'],
+                    "Ha chiesto di diventare agente dalla pagina /agenti:\n\n" . $agOld['name'] . ($agOld['company'] !== '' ? ' · ' . $agOld['company'] : '') . ($agOld['city'] !== '' ? ' · ' . $agOld['city'] : '')
+                    . "\n" . $agOld['email'] . ' · ' . $agOld['phone'] . "\nCodice scelto: " . $agCode . ($agOld['notes'] !== '' ? "\n\n" . $agOld['notes'] : '')
+                    . "\n\nTra " . Agents::INFO_DELAY_HOURS . " ore riceverà in automatico la spiegazione della collaborazione e il link alla sua area. Se non va bene, disattivalo prima.",
+                    'Apri la scheda dell\'agente', App\Notify::baseUrl($cfg) . '/admin/agenti/' . (int)$res['id'], $agOld['email']);
+                $_SESSION['agent_req_ok'] = 1;
+                redirect('/agenti#modulo');
+            }
+        }
+        http_response_code(400);
+    }
+    echo AgentPages::publicPage($cfg, Agents::defaultPercent($db), Admin::csrfToken(), $sent, $agErr, $agOld);
+    exit;
+}
+
+// Verifica al volo del codice agente scritto dal negozio (registrazione e pagina Abbonamento).
+if ($path === '/codice-agente' && $demoShop === null) {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => Agents::byCode($db, (string)($_GET['c'] ?? '')) !== null]);
+    exit;
+}
+
+// Area personale dell'agente (link segreto): clienti, incassi, provvigioni e contatti da proporre.
+if (preg_match('#^/area-agente/([A-Za-z0-9]{1,80})$#', $path, $mm) && $demoShop === null) {
+    header('X-Robots-Tag: noindex, nofollow');
+    $agent = Agents::byToken($db, $mm[1]);
+    if ($agent === null) {
+        http_response_code(404);
+        echo AgentPages::invalidLink($cfg);
+        exit;
+    }
+    Auth::start();
+    $viewer = Auth::accountId();
+    $viewerAcct = $viewer !== null ? Auth::account($db, $viewer) : null;
+    if (empty($_SESSION['agent_seen_' . (int)$agent['id']]) && !($viewerAcct !== null && Auth::isAdmin($cfg, $viewerAcct))) {
+        $db->exec('UPDATE agents SET last_access_at = ? WHERE id = ?', [date('Y-m-d H:i:s'), (int)$agent['id']]);
+        $_SESSION['agent_seen_' . (int)$agent['id']] = 1;
+    }
+    if ($method === 'POST') {
+        redirect(AgentPages::handleArea($db, $cfg, $agent, $_POST));
+    }
+    if (isset($_GET['csv'])) {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="contatti-appuntamenti4me.csv"');
+        echo AgentPages::contactsCsv($db, (int)$agent['id']);
+        exit;
+    }
+    echo AgentPages::area($db, $cfg, $agent, $_GET);
+    exit;
+}
+
+// Disiscrizione dalle email di presentazione mandate dagli agenti (conferma con un pulsante).
+if (preg_match('#^/disiscrivi/([a-f0-9]{32})$#', $path, $mm) && $demoShop === null) {
+    $ct = $db->row('SELECT id, status FROM agent_contacts WHERE token = ?', [$mm[1]]);
+    if ($ct === null) {
+        http_response_code(404);
+        echo AgentPages::unsubscribed($cfg, false);
+        exit;
+    }
+    if ($method === 'POST') {
+        $db->exec('UPDATE agent_contacts SET unsubscribed = 1, status = ? WHERE id = ?', [$ct['status'] === 'cliente' ? 'cliente' : 'non_interessato', (int)$ct['id']]);
+        echo AgentPages::unsubscribed($cfg, true);
+        exit;
+    }
+    echo Pages::layout($cfg, 'Disiscrizione', '<form class="box" method="post" action="/disiscrivi/' . $mm[1] . '"><h1>Non vuoi ricevere altre email?</h1><p class="sub">Conferma e non riceverai più email di presentazione di Appuntamenti4me da questo agente.</p><button class="btn" type="submit">Conferma disiscrizione</button></form>', true, false, null, '<meta name="robots" content="noindex, nofollow">');
     exit;
 }
 
@@ -116,7 +233,7 @@ if (preg_match('#^/per/([a-z0-9-]{2,32})$#', $path, $pm)) {
 // Indicazioni per i motori di ricerca: home e pagine dei negozi attivi, mai le demo.
 if ($path === '/robots.txt') {
     header('Content-Type: text/plain; charset=utf-8');
-    echo "User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /esempio\nSitemap: " . baseUrl($cfg) . "/sitemap.xml\n";
+    echo "User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /esempio\nDisallow: /area-agente/\nDisallow: /disiscrivi/\nDisallow: /codice-agente\nSitemap: " . baseUrl($cfg) . "/sitemap.xml\n";
     exit;
 }
 if ($path === '/sitemap.xml') {
@@ -127,6 +244,7 @@ if ($path === '/sitemap.xml') {
     foreach (array_keys(App\Categories::options()) as $ck) {
         $xml .= '<url><loc>' . htmlspecialchars($base . '/per/' . $ck, ENT_XML1) . '</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>' . "\n";
     }
+    $xml .= '<url><loc>' . htmlspecialchars($base . '/agenti', ENT_XML1) . '</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>' . "\n";
     foreach (['/contatti', '/registrati', '/privacy-policy', '/cookie-policy'] as $sp) {
         $xml .= '<url><loc>' . htmlspecialchars($base . $sp, ENT_XML1) . '</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>' . "\n";
     }
@@ -203,28 +321,41 @@ if ($path === '/registrati' || $path === '/register') {
         echo Pages::closed($cfg);
         exit;
     }
+    // Arrivato dal link di un agente (?ag=CODICE): il codice resta in memoria (sessione + cookie tecnico di 90 giorni) fino alla registrazione.
+    Auth::start();
+    if (isset($_GET['ag']) && ($agRef = Agents::byCode($db, (string)$_GET['ag'])) !== null) {
+        Agents::rememberRef((string)$agRef['code']);
+    }
     if ($method === 'POST') {
         $old = [
             'business' => (string)($_POST['business'] ?? ''),
             'category' => (string)($_POST['category'] ?? ''),
             'email' => (string)($_POST['email'] ?? ''),
+            'agent_code' => trim((string)($_POST['agent_code'] ?? '')),
         ];
+        $agCode = null;
         $needsTerms = !empty($cfg['terms_url']) || !empty($cfg['privacy_url']);
         if (($_POST['website'] ?? '') !== '') {
             $result = ['ok' => false, 'error' => 'Registrazione non riuscita.']; // campo trappola per i bot
         } elseif ($needsTerms && empty($_POST['terms'])) {
             $result = ['ok' => false, 'error' => 'Per continuare devi accettare i termini.'];
+        } elseif ($old['agent_code'] !== '' && ($agCode = Agents::byCode($db, $old['agent_code'])) === null) {
+            $result = ['ok' => false, 'error' => 'Il codice agente non esiste: controllalo o lascia il campo vuoto.'];
         } else {
             $result = Auth::register($db, $cfg, $old['business'], $old['category'], $old['email'], (string)($_POST['password'] ?? ''));
         }
         if ($result['ok']) {
+            if ($agCode !== null) {
+                Agents::assign($db, (int)$result['id'], (int)$agCode['id']);
+            }
+            Agents::forgetRef();
             redirect('/');
         }
         http_response_code(400);
         echo Pages::register($cfg, $result['error'] ?? 'Registrazione non riuscita.', $old);
         exit;
     }
-    echo Pages::register($cfg);
+    echo Pages::register($cfg, null, ['agent_code' => Agents::rememberedRef($db)]);
     exit;
 }
 
@@ -543,6 +674,27 @@ if ($path === '/admin/backup') {
     exit;
 }
 
+// Agenti e provvigioni (solo amministratore).
+if ($path === '/admin/agenti' || preg_match('#^/admin/agenti/(\d+)$#', $path, $am)) {
+    if (!Auth::isAdmin($cfg, $acct)) {
+        http_response_code(404);
+        exit('Non trovato');
+    }
+    if ($method === 'POST') {
+        redirect(AgentPages::handleAdmin($db, $cfg, $_POST, (string)$acct['email']));
+    }
+    if (isset($am[1])) {
+        $agent = Agents::find($db, (int)$am[1]);
+        if ($agent === null) {
+            redirect('/admin/agenti');
+        }
+        echo AgentPages::adminDetail($db, $cfg, $agent);
+    } else {
+        echo AgentPages::adminList($db, $cfg);
+    }
+    exit;
+}
+
 // Pannello amministratore (solo per le email elencate in config.php → admin_emails).
 if ($path === '/admin') {
     if (!Auth::isAdmin($cfg, $acct)) {
@@ -744,6 +896,14 @@ if ($path === '/admin') {
             } else {
                 $error = $err;
             }
+        } elseif ($action === 'agent_assign') {
+            $agId = (int)($_POST['agent_id'] ?? 0);
+            if (Agents::assign($db, $target, $agId > 0 ? $agId : null)) {
+                $agRow = $agId > 0 ? Agents::find($db, $agId) : null;
+                $notice = $agRow !== null ? "<b>$name</b> ora è cliente dell'agente <b>" . Pages::h((string)$agRow['name']) . '</b>: le provvigioni valgono sui pagamenti da oggi.' : "<b>$name</b> non ha più un agente.";
+            } else {
+                $error = 'Agente non trovato.';
+            }
         } elseif ($action === 'extend' && Admin::extend($db, $target, (int)($_POST['days'] ?? 0))) {
             $notice = "Prova prolungata per <b>$name</b>.";
         } elseif ($action === 'assign') {
@@ -821,6 +981,7 @@ if ($path === '/admin') {
             'cat_old' => $catOld ?? [],
             'insights' => Admin::insights($all),
             'log' => Admin::logRows($db, 50),
+            'agents' => array_column(Agents::all($db), null, 'id'),
         ]
     );
     exit;
@@ -829,6 +990,23 @@ if ($path === '/admin') {
 if ($plan['state'] === 'pending' && !Auth::isAdmin($cfg, $acct) && $path !== '/admin') {
     echo Pages::pending($cfg, $acct);
     exit;
+}
+
+// Il negozio collega il codice di un agente (pagina Abbonamento): da oggi i suoi pagamenti danno la provvigione all'agente.
+if ($path === '/abbonamento/codice-agente' && $method === 'POST') {
+    $agentNow = !empty($acct['agent_id']) ? Agents::find($db, (int)$acct['agent_id']) : null;
+    if (!Admin::checkCsrf((string)($_POST['csrf'] ?? ''))) {
+        AgentPages::flash('La pagina era aperta da molto tempo: riprova adesso.', false);
+    } elseif ($agentNow !== null) {
+        AgentPages::flash('Il tuo account è già collegato a un agente.', false);
+    } elseif (($agentNew = Agents::byCode($db, (string)($_POST['codice'] ?? ''))) === null) {
+        AgentPages::flash('Il codice agente non esiste: controlla di averlo scritto giusto.', false);
+    } else {
+        Agents::assign($db, $accountId, (int)$agentNew['id']);
+        Agents::forgetRef();
+        AgentPages::flash('Fatto: il tuo account è collegato a ' . $agentNew['name'] . '.');
+    }
+    redirect('/abbonamento#agente');
 }
 
 // Abbonamento: visibile anche a prova scaduta.
@@ -867,7 +1045,11 @@ if ($path === '/abbonamento' || $path === '/abbonamento/acquista' || $path === '
     } elseif (($_GET['esito'] ?? '') === 'annullato') {
         $error = 'Pagamento annullato: non è stato addebitato nulla.';
     }
-    echo Pages::billing($cfg, $acct, $plan, $notice, $error, App\Plans::active($db));
+    [$fOk, $fMsg] = AgentPages::takeFlash();
+    if ($fMsg !== '') {
+        $fOk ? $notice = $fMsg : $error = $fMsg;
+    }
+    echo Pages::billing($cfg, $acct, $plan, $notice, $error, App\Plans::active($db), Auth::isAdmin($cfg, $acct) ? '' : AgentPages::billingBox($db, Auth::account($db, $accountId) ?? $acct, Admin::csrfToken(), Agents::rememberedRef($db)));
     exit;
 }
 

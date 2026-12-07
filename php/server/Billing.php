@@ -128,9 +128,18 @@ final class Billing
     /**
      * Applica un evento Stripe già verificato allo stato del negozio.
      *
+     * Registra anche l'incasso (e la provvigione dell'agente) o il rimborso: vedi Agents::handleStripe.
+     *
      * @param array<string,mixed> $event
      */
     public static function handleEvent(Db $db, array $event): void
+    {
+        self::applyPlan($db, $event);
+        Agents::handleStripe($db, $event);
+    }
+
+    /** @param array<string,mixed> $event */
+    private static function applyPlan(Db $db, array $event): void
     {
         $type = (string)($event['type'] ?? '');
         $obj = $event['data']['object'] ?? [];

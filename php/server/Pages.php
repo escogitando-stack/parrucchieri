@@ -196,7 +196,7 @@ HTML;
             $social .= '<a href="' . self::h($wa) . '" target="_blank" rel="noopener" aria-label="WhatsApp">' . Site::socialIcon('whatsapp') . '</a>';
         }
         return '<div class="sitefoot">'
-            . '<nav aria-label="Link del sito"><a href="/#vantaggi">Funzioni</a><a href="/#costi">Prezzi</a><a href="/#faq">Domande frequenti</a><a href="/esempio">Esempio</a><a href="/contatti">Contatti</a><a href="/registrati">Prova gratis</a></nav>'
+            . '<nav aria-label="Link del sito"><a href="/#vantaggi">Funzioni</a><a href="/#costi">Prezzi</a><a href="/#faq">Domande frequenti</a><a href="/esempio">Esempio</a><a href="/contatti">Contatti</a><a href="/agenti">Diventa agente</a><a href="/registrati">Prova gratis</a></nav>'
             . ($social !== '' ? '<div class="social">' . $social . '</div>' : '')
             . '<p>© ' . date('Y') . ' ' . $name . ' · ' . self::h(Site::ownerLine()) . '</p>'
             . '<p><a href="/privacy-policy">Privacy Policy</a> · <a href="/cookie-policy">Cookie Policy</a> · <a href="#" data-cookie-prefs>Preferenze cookie</a></p>'
@@ -666,6 +666,9 @@ HTML;
         }
         $b = self::h($old['business'] ?? '');
         $e = self::h($old['email'] ?? '');
+        $ag = self::h($old['agent_code'] ?? '');
+        $agHint = ($old['agent_code'] ?? '') !== '' ? 'Codice del tuo agente già inserito.' : 'Se qualcuno ti ha consigliato Appuntamenti4me, scrivi il suo codice. Puoi inserirlo anche dopo, dalla pagina Abbonamento.';
+        $agJs = AgentPages::codeCheckJs();
         $min = Auth::MIN_PASSWORD;
         $body = <<<HTML
 <form class="box" method="post" action="/registrati">
@@ -680,12 +683,17 @@ HTML;
   <input id="email" name="email" type="email" value="$e" autocomplete="email" required>
   <label for="password">Password (almeno $min caratteri)</label>
   <input id="password" name="password" type="password" minlength="$min" autocomplete="new-password" required>
+  <label for="agent_code">Codice agente <span class="muted">(facoltativo)</span></label>
+  <input id="agent_code" name="agent_code" value="$ag" maxlength="30" autocapitalize="characters" autocomplete="off" spellcheck="false" data-agcheck>
+  <p class="muted" data-agmsg style="margin:4px 0 0">$agHint</p>
   <div class="hp" aria-hidden="true"><label>Sito web <input name="website" tabindex="-1" autocomplete="off"></label></div>
   $terms
   <button class="btn" type="submit">Crea account e inizia</button>
   <p class="muted" style="margin:12px 0 0;text-align:center">Creando l'account dichiari di aver letto la <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
 </form>
 <p class="alt-link">Hai già un account? <a href="/login">Accedi</a></p>
+<style>.muted.okc{color:#15803d}.muted.noc{color:#b91c1c}</style>
+$agJs
 HTML;
         return self::layout($cfg, 'Registrati · ' . self::name($cfg), $body, true);
     }
@@ -792,7 +800,7 @@ HTML;
      * @param array<string,mixed> $acct
      * @param array{state:string,days_left:int,ends_at:string} $plan
      */
-    public static function billing(array $cfg, array $acct, array $plan, ?string $notice = null, ?string $error = null, array $dbPlans = []): string
+    public static function billing(array $cfg, array $acct, array $plan, ?string $notice = null, ?string $error = null, array $dbPlans = [], string $extraHtml = ''): string
     {
         $state = $plan['state'];
         $stripe = Billing::enabled($cfg);
@@ -843,7 +851,7 @@ HTML;
         $back = in_array($state, ['expired', 'suspended'], true) ? '' : '<p class="alt-link"><a href="/">← Torna all\'agenda</a></p>';
         $body = '<form class="box" onsubmit="return false"><h1>Il tuo abbonamento</h1><p class="sub">' . self::h((string)$acct['business_name']) . '</p>'
             . $status . $n . $e . '</form>' . '<div class="box" style="background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:22px;margin:0 0 20px">' . $buttons . '</div>'
-            . $back . '<p class="alt-link"><a href="/logout">Esci</a></p>';
+            . $extraHtml . $back . '<p class="alt-link"><a href="/logout">Esci</a></p>';
         return self::layout($cfg, 'Abbonamento · ' . self::name($cfg), $body, true);
     }
 
@@ -878,6 +886,7 @@ HTML;
             }
         }
         $body = '';
+        $agents = (array)($extra['agents'] ?? []);
         foreach ($rows as $r) {
             $id = (int)$r['id'];
             $state = $r['plan']['state'];
@@ -914,8 +923,16 @@ HTML;
                 . $form('showcase', '<button class="mini">' . (!empty($r['is_showcase']) ? 'Togli dagli esempi della home' : 'Mostra come esempio nella home') . '</button>')
                 . $form('email', '<input type="email" name="email" required placeholder="Nuova email di accesso" style="height:32px;width:auto;font-size:13px"><button class="mini">Cambia email</button>')
                 . $menu;
+            $agentNow = !empty($r['agent_id']) ? ($agents[(int)$r['agent_id']] ?? null) : null;
+            if ($agents !== []) {
+                $agOpts = '<option value="0">Nessun agente</option>';
+                foreach ($agents as $g) {
+                    $agOpts .= '<option value="' . (int)$g['id'] . '"' . ((int)($r['agent_id'] ?? 0) === (int)$g['id'] ? ' selected' : '') . '>' . self::h((string)$g['name']) . ' (' . self::h((string)$g['code']) . ')' . ((int)$g['active'] ? '' : ' · disattivato') . '</option>';
+                }
+                $menu .= $form('agent_assign', '<select name="agent_id" style="height:32px;width:auto;max-width:200px;font-size:13px" aria-label="Agente">' . $agOpts . '</select><button class="mini">Salva agente</button>', 'title="Le provvigioni valgono sui pagamenti da oggi in poi"');
+            }
             $quick = $state === 'pending' ? $form('approve', '<button class="mini" style="background:#be185d;color:#fff">Approva</button>') : '';
-            $body .= '<tr><td><b>' . self::h((string)$r['business_name']) . '</b><br><small>' . self::h((string)$r['email']) . '</small><br><small>' . (in_array($state, ['trial', 'active', 'expired'], true) ? '<a href="/' . self::h((string)$r['slug']) . '" target="_blank" rel="noopener">/' . self::h((string)$r['slug']) . '</a> · <a class="site" href="/' . self::h((string)$r['slug']) . '" target="_blank" rel="noopener">Vedi sito ↗</a>' : '/' . self::h((string)$r['slug']) . ' <span class="muted">(pagina non ancora visibile)</span>') . '</small>' . (!empty($r['is_demo']) ? ' <span class="badge b-demo">Demo</span>' : '') . (!empty($r['is_showcase']) ? ' <span class="badge b-active">In home</span>' : '') . '</td>'
+            $body .= '<tr><td><b>' . self::h((string)$r['business_name']) . '</b><br><small>' . self::h((string)$r['email']) . '</small><br><small>' . (in_array($state, ['trial', 'active', 'expired'], true) ? '<a href="/' . self::h((string)$r['slug']) . '" target="_blank" rel="noopener">/' . self::h((string)$r['slug']) . '</a> · <a class="site" href="/' . self::h((string)$r['slug']) . '" target="_blank" rel="noopener">Vedi sito ↗</a>' : '/' . self::h((string)$r['slug']) . ' <span class="muted">(pagina non ancora visibile)</span>') . '</small>' . (!empty($r['is_demo']) ? ' <span class="badge b-demo">Demo</span>' : '') . (!empty($r['is_showcase']) ? ' <span class="badge b-active">In home</span>' : '') . ($agentNow !== null ? ' <a class="badge b-pending" style="text-decoration:none" href="/admin/agenti/' . (int)$agentNow['id'] . '">Agente: ' . self::h((string)$agentNow['name']) . '</a>' : '') . '</td>'
                 . '<td>' . self::h((string)$r['category_label']) . '</td>'
                 . '<td><span class="badge b-' . $state . '">' . $labels[$state] . '</span><br><small>' . self::h($when) . '</small></td>'
                 . '<td>' . $fmt((string)$r['created_at']) . '</td>'
@@ -999,7 +1016,7 @@ HTML;
             . '<div style="margin-top:14px;font-size:13px;line-height:1.6" class="muted"><b style="color:inherit">Come collegarlo</b><ol style="margin:6px 0 0;padding-left:20px">'
             . '<li>In Stripe → Sviluppatori → Chiavi API copia la <b>chiave segreta</b> (o creane una con restrizioni) e incollala qui.</li>'
             . '<li>In Sviluppatori → Webhook aggiungi l\'endpoint <code style="user-select:all">' . self::h($hook) . '</code></li>'
-            . '<li>Eventi da selezionare: <code>checkout.session.completed</code>, <code>customer.subscription.created</code>, <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>.</li>'
+            . '<li>Eventi da selezionare: <code>checkout.session.completed</code>, <code>customer.subscription.created</code>, <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>, <code>invoice.paid</code> e <code>charge.refunded</code> (questi ultimi due registrano incassi e rimborsi per le provvigioni degli agenti).</li>'
             . '<li>Copia il <b>segreto di firma</b> (whsec_…) del webhook e incollalo qui, poi premi "Prova collegamento".</li>'
             . '<li>Su ogni piano inserisci il codice prezzo Stripe (<code>price_…</code>) per far pagare online.</li></ol></div></div>';
         $planBox = '<details class="card" style="margin:0 0 18px"' . ($plans === [] ? ' open' : '') . '><summary style="cursor:pointer;font-weight:700">Piani di abbonamento e prova (' . count($plans) . ')</summary>'
@@ -1013,7 +1030,7 @@ HTML;
         $q = self::h($f['q']);
 
         $html = <<<HTML
-<h2 style="text-align:left;margin:10px 0 14px">Amministrazione</h2>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 14px"><h2 style="text-align:left;margin:0">Amministrazione</h2><a class="mini" style="text-decoration:none" href="/admin/agenti">Agenti e provvigioni →</a></div>
 $n$e
 <div class="stats">$cards</div>
 $demoBox
@@ -1031,7 +1048,7 @@ $catBox
 $pager
 HTML;
         return self::layout($cfg, 'Amministrazione · ' . self::name($cfg), $html, false, true,
-            '<a href="/">← Torna all\'agenda</a><a href="/logout">Esci</a>');
+            '<a href="/">← Torna all\'agenda</a><a href="/admin/agenti">Agenti</a><a href="/logout">Esci</a>');
     }
 
     /**
@@ -1355,6 +1372,7 @@ CSS . '</style>';
             . '<form method="post" action="/admin#sito"><input type="hidden" name="csrf" value="' . self::h($csrf) . '"><div class="grid2">'
             . $f('owner_name', 'Titolare (ragione sociale)') . $f('owner_cf', 'Codice fiscale') . $f('owner_vat', 'Partita IVA', 'facoltativa') . $f('owner_address', 'Sede', 'facoltativa')
             . $f('whatsapp', 'Numero WhatsApp', '393331234567') . $f('whatsapp_text', 'Messaggio WhatsApp precompilato')
+            . $f('support_whatsapp', 'WhatsApp assistenza clienti (voce «Assistenza» nel pannello dei negozi)', '393331234567')
             . $f('facebook', 'Facebook', 'https://', 'url') . $f('instagram', 'Instagram', 'https://', 'url') . $f('youtube', 'YouTube', 'https://', 'url') . $f('linkedin', 'LinkedIn', 'https://', 'url')
             . $t('privacy_text', 'Testo Privacy Policy') . $t('cookie_text', 'Testo Cookie Policy')
             . '</div><p style="margin:14px 0 0"><button class="mini" name="azione" value="site_save" style="background:#be185d;color:#fff">Salva dati del sito</button></p></form></details>';

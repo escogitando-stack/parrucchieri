@@ -17,6 +17,7 @@ final class Site
         'owner_address' => '',
         'whatsapp' => '393381587990',
         'whatsapp_text' => 'Ciao, vorrei informazioni su Appuntamenti4me',
+        'support_whatsapp' => '393381587990',
         'facebook' => 'https://www.facebook.com/Sh1ftup',
         'instagram' => 'https://www.instagram.com/sh1ftup/',
         'youtube' => 'https://www.youtube.com/@sh1ftup503',
@@ -73,6 +74,10 @@ final class Site
         $out['whatsapp'] = preg_replace('/\D/', '', $out['whatsapp']) ?? '';
         if ($out['whatsapp'] !== '' && (strlen($out['whatsapp']) < 8 || strlen($out['whatsapp']) > 15)) {
             return 'Il numero WhatsApp deve avere il prefisso internazionale, solo cifre (es. 393331234567).';
+        }
+        $out['support_whatsapp'] = preg_replace('/\D/', '', $out['support_whatsapp']) ?? '';
+        if ($out['support_whatsapp'] !== '' && (strlen($out['support_whatsapp']) < 8 || strlen($out['support_whatsapp']) > 15)) {
+            return 'Il numero WhatsApp dell\'assistenza deve avere il prefisso internazionale, solo cifre (es. 393331234567).';
         }
         foreach (['facebook', 'instagram', 'youtube', 'linkedin'] as $k) {
             if ($out[$k] !== '' && !preg_match('#^https://[^\s"<>]+$#', $out[$k])) {
@@ -159,6 +164,8 @@ $owner. Email: $email.
 - Dati inseriti dai negozi nella propria agenda: clienti, appuntamenti, servizi, note. Per questi dati il negozio è titolare del trattamento e Appuntamenti4me agisce come responsabile del trattamento.
 - Dati di chi prenota dalla pagina di un negozio: nome, telefono e/o email, servizio e orario scelti.
 - Dati tecnici: indirizzo IP e registri del server, conservati per sicurezza e prevenzione degli abusi.
+- Dati degli agenti: nome, azienda, zona, email, cellulare e codice agente di chi chiede di collaborare dalla pagina "Diventa agente", usati per rispondere alla richiesta, inviare le informazioni sulla collaborazione, gestire l'area personale e calcolare e pagare le provvigioni (misure precontrattuali, contratto e obblighi fiscali).
+- Contatti proposti dai nostri agenti: nome, attività, cellulare ed email di chi conosce un nostro agente, inseriti da lui per presentare Appuntamenti4me (legittimo interesse o consenso raccolto dall'agente). Ogni email di presentazione contiene il link per non riceverne altre e puoi chiedere la cancellazione in qualsiasi momento.
 
 ## Perché li usiamo (finalità e base giuridica)
 - Fornire il servizio di agenda e prenotazione online (esecuzione del contratto).
@@ -193,6 +200,7 @@ I cookie sono piccoli file che il sito salva nel browser per funzionare o per ri
 ## Cookie tecnici (sempre attivi)
 - appuntamenti: cookie di sessione che ti tiene collegato al tuo account e protegge i moduli. Durata: fino a 30 giorni.
 - a4m_consent: ricorda le tue scelte sui cookie. Durata: 6 mesi.
+- a4m_agente: se arrivi dal link di un nostro agente, ricorda il suo codice per collegarlo al tuo account quando ti registri; viene cancellato appena l'account è collegato. Durata: 90 giorni.
 Questi cookie sono necessari al funzionamento del sito e non richiedono consenso.
 
 ## Cookie statistici e di marketing

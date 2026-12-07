@@ -511,10 +511,10 @@ foreach ([
     $old->exec($sql);
 }
 Schema::ensure($old);
-check('migrazione: versione e tabella account', $old->metaGet('schema_version') === '16' && $old->tableExists('accounts') && $old->tableExists('categories') && $old->columnExists('clients', 'account_id'));
+check('migrazione: versione e tabella account', $old->metaGet('schema_version') === '17' && $old->tableExists('accounts') && $old->tableExists('categories') && $old->columnExists('clients', 'account_id'));
 check('migrazione: dati esistenti senza proprietario', Schema::hasUnownedData($old));
 Schema::ensure($old);
-check('migrazione ripetibile', $old->metaGet('schema_version') === '16');
+check('migrazione ripetibile', $old->metaGet('schema_version') === '17');
 $first = Auth::register($old, ['trial_days' => 30], 'Salone Giulia', 'parrucchiere', 'giulia@example.com', 'password123');
 check('primo negozio eredita i dati', $first['ok'] && !Schema::hasUnownedData($old)
     && $old->row('SELECT COUNT(*) AS c FROM clients WHERE account_id = ?', [$first['id']])['c'] === 1
@@ -1028,7 +1028,7 @@ $old8->exec("DELETE FROM categories WHERE cat_key IN ('dentista', 'autoscuola')"
 $old8->exec("UPDATE categories SET label = 'Dentista mio' WHERE cat_key = 'veterinario'");
 $old8->metaSet('schema_version', '8');
 Schema::ensure($old8);
-check('migrazione 9: aggiunge solo le mancanti', $old8->metaGet('schema_version') === '16' && $old8->row("SELECT id FROM categories WHERE cat_key = 'autoscuola'") !== null && $old8->row("SELECT label FROM categories WHERE cat_key = 'veterinario'")['label'] === 'Dentista mio' && (int)$old8->row("SELECT COUNT(*) AS n FROM categories")['n'] === 22 && (int)$old8->row("SELECT sort_order AS s FROM categories WHERE cat_key = 'altro'")['s'] === (int)$old8->row("SELECT MAX(sort_order) AS s FROM categories")['s']);
+check('migrazione 9: aggiunge solo le mancanti', $old8->metaGet('schema_version') === '17' && $old8->row("SELECT id FROM categories WHERE cat_key = 'autoscuola'") !== null && $old8->row("SELECT label FROM categories WHERE cat_key = 'veterinario'")['label'] === 'Dentista mio' && (int)$old8->row("SELECT COUNT(*) AS n FROM categories")['n'] === 22 && (int)$old8->row("SELECT sort_order AS s FROM categories WHERE cat_key = 'altro'")['s'] === (int)$old8->row("SELECT MAX(sort_order) AS s FROM categories")['s']);
 check('categorie: nuova', \App\Categories::save($db, 0, ['label' => 'Fisioterapia', 'staff_title' => 'Fisioterapista', 't_staffs' => 'Terapisti', 'services' => "Seduta | Trattamento manuale | 45 | 50,5 | Trattamenti\nValutazione | | 30 | 0", 'active' => '1']) === null);
 $fis = \App\Categories::get('fisioterapia');
 check('categorie: servizi letti dal testo', $fis['label'] === 'Fisioterapia' && count($fis['services']) === 2 && $fis['services'][0][3] === 50.5 && $fis['services'][0][2] === 45 && $fis['terms']['staffs'] === 'Terapisti' && $fis['terms']['service'] === 'servizio');
@@ -1195,7 +1195,7 @@ $sa0 = $sa; $sa0['shop_instagram'] = $sa0['shop_facebook'] = $sa0['shop_youtube'
 check('pagina: senza social niente riga "Seguici"', !str_contains(\App\Shop::page([], $sa0, [], [], true), 'Seguici'));
 $sa1 = $sa; $sa1['shop_instagram'] = 'javascript:alert(1)';
 check('pagina: valore corrotto nel database non diventa un link', !str_contains(\App\Shop::page([], $sa1, [], [], true), 'javascript:'));
-check('social: schema aggiornato', $sdb->metaGet('schema_version') === '16');
+check('social: schema aggiornato', $sdb->metaGet('schema_version') === '17');
 
 // ── Assistente virtuale ──────────────────────────────────────────────
 fwrite(STDOUT, "Assistente virtuale\n");
@@ -1476,6 +1476,153 @@ file_put_contents($new, 'x');
 check('demo: le demo scadute si cancellano, le altre restano', !is_file($old) && is_file($new));
 @unlink($new);
 @rmdir(\App\Demo::dir());
+
+// ── Agenti e provvigioni ─────────────────────────────────────────────
+fwrite(STDOUT, "Agenti e provvigioni\n");
+use App\Agents;
+use App\AgentPages;
+$adb = newDb();
+check('agenti: tabelle create all\'installazione', $adb->tableExists('agents') && $adb->tableExists('agent_contacts') && $adb->tableExists('payments') && $adb->columnExists('accounts', 'agent_id'));
+Agents::ensureSchema($adb);
+check('agenti: schema ripetibile senza errori', $adb->tableExists('payments'));
+check('agenti: percentuale predefinita 10%', Agents::defaultPercent($adb) === 10.0);
+$r1 = Agents::save($adb, 0, ['name' => 'Mario Rossi', 'email' => 'mario@example.com', 'phone' => '333 1234567', 'code' => 'ro ssi-1']);
+$ag = Agents::find($adb, (int)$r1['id']);
+check('agenti: creato con codice pulito e 10%', $r1['ok'] && $ag['code'] === 'ROSSI1' && (float)$ag['percent'] === 10.0 && strlen($ag['token']) === 48);
+check('agenti: codice già usato rifiutato', !Agents::save($adb, 0, ['name' => 'Altro', 'code' => 'rossi1'])['ok']);
+check('agenti: codice troppo corto rifiutato', Agents::codeError($adb, 'AB') !== '' && Agents::codeError($adb, 'NUOVO1') === '');
+check('agenti: codice generato se vuoto', preg_match('/^[A-Z]{2,5}\d{3}$/', (string)Agents::find($adb, (int)Agents::save($adb, 0, ['name' => 'Luca Bianchi'])['id'])['code']) === 1);
+check('agenti: codice dal cliente con spazi e minuscole', Agents::byCode($adb, ' rossi 1 ')['id'] == $ag['id'] && Agents::byCode($adb, 'NONESISTE') === null);
+check('agenti: area con token sbagliato negata', Agents::byToken($adb, str_repeat('a', 48)) === null && Agents::byToken($adb, 'x') === null && Agents::byToken($adb, $ag['token'])['id'] == $ag['id']);
+$c1 = addAccount($adb, 'salone@example.com');
+$adb->exec("UPDATE accounts SET stripe_customer_id = 'cus_1', stripe_subscription_id = 'sub_1' WHERE id = ?", [$c1]);
+// pagamento prima dell'agente: niente provvigione
+$adb->exec("UPDATE accounts SET agent_id = NULL WHERE id = ?", [$c1]);
+Agents::recordPayment($adb, $c1, 'manuale', '', 122.0, null, date('Y-m-d', strtotime('-10 days')));
+check('agenti: assegnazione', Agents::assign($adb, $c1, (int)$ag['id']) && (int)Auth::account($adb, $c1)['agent_id'] === (int)$ag['id'] && Auth::account($adb, $c1)['agent_since'] === date('Y-m-d'));
+Agents::refresh($adb);
+check('agenti: i pagamenti prima dell\'assegnazione non danno provvigione', Agents::totals($adb, (int)$ag['id'])['n'] === 0);
+$inv = static fn(string $id, int $cents, string $reason) => ['type' => 'invoice.paid', 'data' => ['object' => ['id' => $id, 'customer' => 'cus_1', 'subscription' => 'sub_1', 'amount_paid' => $cents, 'total' => $cents, 'total_excluding_tax' => $cents, 'billing_reason' => $reason, 'payment_intent' => 'pi_' . $id, 'status_transitions' => ['paid_at' => time()]]]];
+Billing::handleEvent($adb, $inv('in_1', 26840, 'subscription_create'));
+$p1 = $adb->row("SELECT * FROM payments WHERE ref = 'in_1'");
+check('agenti: primo pagamento Stripe registrato, imponibile senza IVA', $p1 !== null && (float)$p1['gross'] === 268.4 && (float)$p1['net'] === 220.0);
+check('agenti: provvigione 10% sull\'imponibile', (float)$p1['commission'] === 22.0 && (int)$p1['agent_id'] === (int)$ag['id']);
+Billing::handleEvent($adb, $inv('in_1', 26840, 'subscription_create'));
+Billing::handleEvent($adb, ['type' => 'checkout.session.completed', 'data' => ['object' => ['client_reference_id' => (string)$c1, 'mode' => 'subscription', 'payment_status' => 'paid', 'amount_total' => 26840, 'invoice' => 'in_1', 'customer' => 'cus_1', 'subscription' => 'sub_1']]]);
+check('agenti: lo stesso pagamento non si registra due volte', (int)$adb->row("SELECT COUNT(*) AS n FROM payments WHERE ref = 'in_1'")['n'] === 1);
+// nuova percentuale: vale per i prossimi incassi
+Agents::save($adb, (int)$ag['id'], ['name' => 'Mario Rossi', 'email' => 'mario@example.com', 'percent' => '15', 'active' => 1, 'code' => 'ROSSI1']);
+Billing::handleEvent($adb, $inv('in_2', 26840, 'subscription_cycle'));
+$p2 = $adb->row("SELECT * FROM payments WHERE ref = 'in_2'");
+check('agenti: rinnovo con la percentuale del momento (15%)', (float)$p2['commission'] === 33.0 && (float)$adb->row("SELECT commission FROM payments WHERE ref = 'in_1'")['commission'] === 22.0 && $p2['note'] === 'Rinnovo');
+$T = Agents::totals($adb, (int)$ag['id']);
+check('agenti: totali maturate e da riscuotere', $T['maturate'] === 55.0 && $T['da_liquidare'] === 55.0 && $T['incassato'] === 440.0 && $T['clienti'] === 1);
+check('agenti: liquidazione', Agents::settle($adb, (int)$ag['id']) === 2 && Agents::totals($adb, (int)$ag['id'])['da_liquidare'] === 0.0 && Agents::totals($adb, (int)$ag['id'])['liquidate'] === 55.0);
+Billing::handleEvent($adb, ['type' => 'charge.refunded', 'data' => ['object' => ['id' => 'ch_2', 'payment_intent' => 'pi_in_2', 'amount_refunded' => 26840, 'refunded' => true]]]);
+$T = Agents::totals($adb, (int)$ag['id']);
+check('agenti: rimborso di un pagamento già liquidato → storno', $adb->row("SELECT status FROM payments WHERE ref = 'in_2'")['status'] === 'refunded' && $T['da_liquidare'] === -33.0 && $T['maturate'] === 22.0 && $T['incassato'] === 220.0);
+Billing::handleEvent($adb, ['type' => 'charge.refunded', 'data' => ['object' => ['id' => 'ch_2', 'payment_intent' => 'pi_in_2', 'amount_refunded' => 26840, 'refunded' => true]]]);
+check('agenti: rimborso ripetuto non storna due volte', Agents::totals($adb, (int)$ag['id'])['da_liquidare'] === -33.0);
+Billing::handleEvent($adb, $inv('in_3', 26840, 'subscription_cycle'));
+$p3 = $adb->row("SELECT id FROM payments WHERE ref = 'in_3'");
+Agents::refund($adb, (int)$p3['id']);
+check('agenti: rimborso non liquidato → provvigione zero', (float)$adb->row('SELECT commission FROM payments WHERE id = ?', [(int)$p3['id']])['commission'] === 0.0);
+check('agenti: pagamento a zero ignorato', Agents::recordPayment($adb, $c1, 'stripe', 'in_0', 0.0) === null);
+Billing::handleEvent($adb, ['type' => 'invoice.paid', 'data' => ['object' => ['id' => 'in_x', 'customer' => 'cus_nessuno', 'amount_paid' => 1000, 'total' => 1000]]]);
+check('agenti: pagamento di un cliente sconosciuto non registrato', $adb->row("SELECT id FROM payments WHERE ref = 'in_x'") === null);
+$cl = Agents::clients($adb, (int)$ag['id']);
+check('agenti: clienti con stato del contratto', count($cl) === 1 && Agents::clientState($cl[0])[0] !== '' && $cl[0]['provv'] === 22.0);
+// contatti
+$list = Agents::parseContacts("Anna Verdi; Salone Anna; 333 111 2222; anna@example.com\nBarberia Gino, 3471112233\nriga senza recapiti\n\"Carla\"\tcarla@example.com");
+check('contatti: elenco incollato riconosciuto', count($list) === 3 && $list[0]['phone'] === '+393331112222' && $list[0]['business'] === 'Salone Anna' && $list[2]['email'] === 'carla@example.com');
+$added = 0;
+foreach ($list as $c) { $added += Agents::addContact($adb, (int)$ag['id'], $c) ? 1 : 0; }
+check('contatti: aggiunti e doppioni saltati', $added === 3 && !Agents::addContact($adb, (int)$ag['id'], ['email' => 'ANNA@example.com']) && !Agents::addContact($adb, (int)$ag['id'], ['name' => 'x']));
+$adb->exec("UPDATE accounts SET shop_email = 'anna@example.com' WHERE id = ?", [$c1]);
+Agents::markClients($adb, (int)$ag['id']);
+check('contatti: chi si registra con l\'agente diventa Cliente', $adb->row("SELECT status FROM agent_contacts WHERE email = 'anna@example.com'")['status'] === 'cliente');
+$cfgA = ['base_url' => 'https://appuntamenti4me.it'];
+$ag = Agents::find($adb, (int)$ag['id']);
+$ids = array_column($adb->all('SELECT id FROM agent_contacts WHERE agent_id = ?', [(int)$ag['id']]), 'id');
+$before = count(\App\Mailer::$sent);
+[$sentE, $skipE] = Agents::emailContacts($adb, $cfgA, $ag, $ids, Agents::EMAIL_SUBJECT, Agents::EMAIL_TEXT);
+$last = end(\App\Mailer::$sent);
+check('contatti: email solo a chi non è già cliente, con link e disiscrizione', $sentE === 1 && $skipE === 2 && count(\App\Mailer::$sent) === $before + 1 && str_contains($last['html'], 'registrati?ag=ROSSI1') && str_contains($last['html'], '/disiscrivi/') && $last['reply_to'] === 'mario@example.com');
+check('contatti: testo WhatsApp con link e codice', str_contains(Agents::contactText($cfgA, Agents::WA_TEXT, ['name' => 'Gino', 'business' => ''], $ag), 'Ciao Gino') && str_contains(Agents::contactText($cfgA, Agents::WA_TEXT, ['name' => '', 'business' => ''], $ag), 'codice agente: ROSSI1'));
+check('contatti: CSV', str_contains(AgentPages::contactsCsv($adb, (int)$ag['id']), 'Carla;;;carla@example.com;Contattato'));
+// agenti dal sito: spiegazione dopo 24 ore
+$rs = Agents::save($adb, 0, ['name' => 'Giulia Neri', 'email' => 'giulia@example.com', 'code' => 'GIULIA'], 'sito');
+$before = count(\App\Mailer::$sent);
+check('agenti dal sito: niente email prima di 24 ore', Agents::sendPendingInfo($adb, $cfgA) === 0);
+$adb->exec('UPDATE agents SET created_at = ? WHERE id = ?', [date('Y-m-d H:i:s', time() - 25 * 3600), (int)$rs['id']]);
+check('agenti dal sito: spiegazione inviata una volta', Agents::sendPendingInfo($adb, $cfgA) === 1 && Agents::sendPendingInfo($adb, $cfgA) === 0);
+$last = end(\App\Mailer::$sent);
+check('agenti dal sito: email con area, codice e 10% IVA esclusa', str_contains($last['html'], '/area-agente/') && str_contains($last['html'], 'GIULIA') && str_contains($last['html'], '10%') && str_contains($last['html'], 'IVA esclusa'));
+check('agenti: il cron manda le spiegazioni', array_key_exists('agents', \App\Automation::run($adb, $cfgA)));
+// disattivato: codice e area non funzionano
+Agents::save($adb, (int)$rs['id'], ['name' => 'Giulia Neri', 'email' => 'giulia@example.com', 'active' => 0]);
+check('agenti: disattivato → codice e area non validi', Agents::byCode($adb, 'GIULIA') === null && Agents::byToken($adb, (string)Agents::find($adb, (int)$rs['id'])['token']) === null);
+check('agenti: non si elimina chi ha provvigioni', !Agents::delete($adb, (int)$ag['id']) && Agents::delete($adb, (int)$rs['id']));
+// pagine
+$pp = AgentPages::publicPage($cfgA, 10.0, 'tok');
+check('pagina agenti: un solo H1, 10%, FAQPage, modulo con antispam', substr_count($pp, '<h1') === 1 && str_contains($pp, '10%') && str_contains($pp, '"FAQPage"') && str_contains($pp, 'name="website"') && str_contains($pp, 'rel="canonical"') && str_contains($pp, 'href="/esempio"'));
+check('pagina agenti: errore mostrato con i dati', str_contains(AgentPages::publicPage($cfgA, 10.0, 'tok', false, 'Codice già usato', ['name' => 'Pippo']), 'value="Pippo"'));
+$area = AgentPages::area($adb, $cfgA, $ag, []);
+check('area agente: riepilogo, da riscuotere, codice e noindex', str_contains($area, 'da riscuotere') && str_contains($area, 'ROSSI1') && str_contains($area, 'noindex') && str_contains($area, 'IVA esclusa') && str_contains($area, 'Salone Anna'));
+check('registrazione: campo codice agente precompilato', str_contains(Pages::register(['trial_days' => 30], null, ['agent_code' => 'ROSSI1']), 'value="ROSSI1"'));
+check('footer: link Diventa agente', str_contains(Pages::landing(['trial_days' => 30]), 'href="/agenti"'));
+$adm = AgentPages::adminDetail($adb, $cfgA, $ag);
+check('admin agenti: scheda con liquidazione, incasso manuale e contatti', str_contains($adm, 'Registra un incasso') && str_contains($adm, 'Contatti da proporre') && str_contains($adm, '/area-agente/'));
+check('privacy: agenti e contatti proposti', str_contains(\App\Site::defaultPrivacy('x@example.com'), 'Contatti proposti dai nostri agenti'));
+// migrazione da un database alla versione 16
+$m16 = newDb();
+$m16->exec('DROP TABLE agents'); $m16->exec('DROP TABLE agent_contacts'); $m16->exec('DROP TABLE payments');
+$m16->metaSet('schema_version', '16');
+\App\Schema::ensure($m16);
+check('migrazione 17: aggiunge le tabelle degli agenti', $m16->tableExists('agents') && $m16->tableExists('payments') && $m16->metaGet('schema_version') === '17');
+
+fwrite(STDOUT, "Agenti: allineamento\n");
+$xdb = newDb();
+$xg = Agents::find($xdb, (int)Agents::save($xdb, 0, ['name' => 'Elena Verdi', 'email' => 'elena@example.com', 'code' => 'ELENA'], 'sito')['id']);
+check('agenti: iscritto dal sito subito attivo al 10%', (int)$xg['active'] === 1 && (float)$xg['percent'] === 10.0);
+$xa = addAccount($xdb, 'priv@example.com', 'parrucchiere');
+$xdb->exec("UPDATE accounts SET shop_phone = '3339998887', business_name = 'Salone Privato' WHERE id = ?", [$xa]);
+Agents::assign($xdb, $xa, (int)$xg['id']);
+$p1 = Agents::recordPayment($xdb, $xa, 'stripe', 'x_in_1', 122.0, null, date('Y-m-d'));
+Agents::save($xdb, (int)$xg['id'], ['name' => 'Elena Verdi', 'email' => 'elena@example.com', 'code' => 'ELENA', 'percent' => '10']); // senza active = disattivato
+$p2 = Agents::recordPayment($xdb, $xa, 'stripe', 'x_in_2', 122.0, null, date('Y-m-d'));
+$r2 = $xdb->row('SELECT * FROM payments WHERE id = ?', [$p2]);
+check('agenti: disattivato, il nuovo pagamento non matura provvigione', (float)$r2['commission'] === 0.0 && (int)$r2['agent_id'] === (int)$xg['id']);
+check('agenti: disattivato, il cliente resta collegato', (int)$xdb->row('SELECT agent_id FROM accounts WHERE id = ?', [$xa])['agent_id'] === (int)$xg['id']);
+check('agenti: disattivato, codice e area non funzionano', Agents::byCode($xdb, 'ELENA') === null && Agents::byToken($xdb, (string)$xg['token']) === null);
+check('agenti: disattivato, le provvigioni maturate restano liquidabili', Agents::totals($xdb, (int)$xg['id'])['da_liquidare'] === 10.0 && Agents::settle($xdb, (int)$xg['id']) === 1);
+Agents::save($xdb, (int)$xg['id'], ['name' => 'Elena Verdi', 'email' => 'elena@example.com', 'code' => 'ELENA', 'percent' => '10', 'active' => 1]);
+Agents::refresh($xdb);
+check('agenti: riattivato, il pagamento del periodo disattivo resta senza provvigione', (float)$xdb->row('SELECT commission FROM payments WHERE id = ?', [$p2])['commission'] === 0.0);
+$p3 = Agents::recordPayment($xdb, $xa, 'stripe', 'x_in_3', 122.0, null, date('Y-m-d'));
+check('agenti: riattivato, riprende a maturare', (float)$xdb->row('SELECT commission FROM payments WHERE id = ?', [$p3])['commission'] === 10.0);
+Agents::refund($xdb, (int)$p1);
+$xt = Agents::totals($xdb, (int)$xg['id']);
+check('agenti: storno, da riscuotere = 10 − 10 = 0', $xt['da_liquidare'] === 0.0);
+Agents::settle($xdb, (int)$xg['id']);
+Agents::refund($xdb, (int)$p3);
+check('agenti: saldo negativo, la liquidazione non paga', Agents::totals($xdb, (int)$xg['id'])['da_liquidare'] === -10.0 && Agents::settle($xdb, (int)$xg['id']) === 0);
+$xg = Agents::find($xdb, (int)$xg['id']);
+$xh = AgentPages::area($xdb, $cfgA, $xg, []);
+check('agenti: area senza email né telefono dei clienti', !str_contains($xh, 'priv@example.com') && !str_contains($xh, '3339998887'));
+check('agenti: area spiega lo storno da scalare', str_contains($xh, 'verrà scalato dal prossimo pagamento'));
+check('cookie policy: cita il cookie dell\'agente', str_contains(App\Site::defaultCookie('x@example.com'), 'a4m_agente') && str_contains(App\Site::defaultCookie('x@example.com'), '90 giorni'));
+
+fwrite(STDOUT, "Assistenza WhatsApp\n");
+$sw = newDb();
+App\Site::boot($sw);
+check('assistenza: numero predefinito', App\Site::settings($sw)['support_whatsapp'] === '393381587990');
+$swApi = new Api($sw, addAccount($sw, 'sw@example.com', 'parrucchiere'));
+check('assistenza: numero nel profilo del negozio', ($swApi->handle('GET', '/api/account', [], [])[1]['account']['support_whatsapp'] ?? '') === '393381587990');
+$base = App\Site::settings($sw);
+check('assistenza: numero non valido rifiutato', App\Site::save($sw, ['support_whatsapp' => '12'] + $base) !== null);
+check('assistenza: numero salvato solo cifre', App\Site::save($sw, ['support_whatsapp' => '+39 333 1234567'] + $base) === null && App\Site::settings($sw)['support_whatsapp'] === '393331234567');
+check('assistenza: campo nel pannello admin', str_contains((string)(new ReflectionMethod(App\Pages::class, 'adminSiteBox'))->invoke(null, 'x'), 'name="support_whatsapp"'));
 
 fwrite(STDOUT, "\n$passed ok, $failed falliti\n");
 exit($failed === 0 ? 0 : 1);

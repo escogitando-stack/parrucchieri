@@ -12,7 +12,7 @@ final class Automation
 {
     /**
      * @param array<string,mixed> $cfg
-     * @return array{reminders:int,summaries:int,trial:int,onboarding:int}
+     * @return array{reminders:int,summaries:int,trial:int,onboarding:int,reviews:int,agents:int}
      */
     public static function run(Db $db, array $cfg, ?int $now = null): array
     {
@@ -23,6 +23,7 @@ final class Automation
             'trial' => self::trialMails($db, $cfg, $now),
             'onboarding' => self::onboarding($db, $cfg, $now),
             'reviews' => self::reviewRequests($db, $cfg, $now),
+            'agents' => Agents::sendPendingInfo($db, $cfg, $now),
         ];
     }
 

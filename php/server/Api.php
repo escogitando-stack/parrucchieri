@@ -224,6 +224,7 @@ final class Api
             'categories' => Categories::options((string)$acct['category']),
             'plan' => ['state' => $plan['state'], 'days_left' => $plan['days_left'], 'ends_at' => $plan['ends_at']],
             'is_admin' => Auth::isAdmin($this->cfg, $acct),
+            'support_whatsapp' => Site::settings($this->db)['support_whatsapp'],
             'slug' => $acct['slug'],
             'shop_url' => Notify::shopUrl($this->cfg, $acct),
             'booking_enabled' => (int)$acct['booking_enabled'],
