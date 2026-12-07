@@ -555,7 +555,7 @@ final class Agents
             return;
         }
         if ($type === 'checkout.session.completed') {
-            $id = (int)($o['client_reference_id'] ?? 0);
+            $id = Billing::refAccountId($o);
             $amount = (int)($o['amount_total'] ?? 0);
             if ($id <= 0 || ($o['mode'] ?? '') !== 'subscription' || ($o['payment_status'] ?? '') !== 'paid' || $amount <= 0 || !is_string($o['invoice'] ?? null)) {
                 return;
@@ -584,11 +584,15 @@ final class Agents
     private static function accountFromInvoice(Db $db, array $o): ?array
     {
         $sub = $o['subscription'] ?? ($o['parent']['subscription_details']['subscription'] ?? '');
-        $meta = $o['subscription_details']['metadata']['account_id'] ?? ($o['parent']['subscription_details']['metadata']['account_id'] ?? ($o['lines']['data'][0]['metadata']['account_id'] ?? null));
+        $meta = max(
+            Billing::metaAccountId($o['subscription_details']['metadata'] ?? null),
+            Billing::metaAccountId($o['parent']['subscription_details']['metadata'] ?? null),
+            Billing::metaAccountId($o['lines']['data'][0]['metadata'] ?? null)
+        );
         if (is_string($sub) && $sub !== '' && ($a = $db->row('SELECT id FROM accounts WHERE stripe_subscription_id = ?', [$sub])) !== null) {
             return $a;
         }
-        if ($meta !== null && ($a = $db->row('SELECT id FROM accounts WHERE id = ?', [(int)$meta])) !== null) {
+        if ($meta > 0 && ($a = $db->row('SELECT id FROM accounts WHERE id = ?', [$meta])) !== null) {
             return $a;
         }
         $cus = $o['customer'] ?? '';
