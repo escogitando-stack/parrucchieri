@@ -17,6 +17,7 @@ final class Site
         'owner_address' => '',
         'whatsapp' => '393381587990',
         'whatsapp_text' => 'Ciao, vorrei informazioni su Appuntamenti4me',
+        'support_whatsapp' => '393381587990',
         'facebook' => 'https://www.facebook.com/Sh1ftup',
         'instagram' => 'https://www.instagram.com/sh1ftup/',
         'youtube' => 'https://www.youtube.com/@sh1ftup503',
@@ -73,6 +74,10 @@ final class Site
         $out['whatsapp'] = preg_replace('/\D/', '', $out['whatsapp']) ?? '';
         if ($out['whatsapp'] !== '' && (strlen($out['whatsapp']) < 8 || strlen($out['whatsapp']) > 15)) {
             return 'Il numero WhatsApp deve avere il prefisso internazionale, solo cifre (es. 393331234567).';
+        }
+        $out['support_whatsapp'] = preg_replace('/\D/', '', $out['support_whatsapp']) ?? '';
+        if ($out['support_whatsapp'] !== '' && (strlen($out['support_whatsapp']) < 8 || strlen($out['support_whatsapp']) > 15)) {
+            return 'Il numero WhatsApp dell\'assistenza deve avere il prefisso internazionale, solo cifre (es. 393331234567).';
         }
         foreach (['facebook', 'instagram', 'youtube', 'linkedin'] as $k) {
             if ($out[$k] !== '' && !preg_match('#^https://[^\s"<>]+$#', $out[$k])) {

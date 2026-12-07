@@ -21,6 +21,8 @@ export interface AccountInfo {
   categories: Record<string, string>;
   plan: { state: "trial" | "active" | "expired" | "suspended" | "pending"; days_left: number; ends_at: string };
   is_admin: boolean;
+  /** Numero WhatsApp dell'assistenza (solo cifre, vuoto = voce nascosta). */
+  support_whatsapp?: string;
   slug: string;
   shop_url: string;
   booking_enabled: number;

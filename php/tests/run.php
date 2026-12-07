@@ -1581,5 +1581,16 @@ $m16->metaSet('schema_version', '16');
 \App\Schema::ensure($m16);
 check('migrazione 17: aggiunge le tabelle degli agenti', $m16->tableExists('agents') && $m16->tableExists('payments') && $m16->metaGet('schema_version') === '17');
 
+fwrite(STDOUT, "Assistenza WhatsApp\n");
+$sw = newDb();
+App\Site::boot($sw);
+check('assistenza: numero predefinito', App\Site::settings($sw)['support_whatsapp'] === '393381587990');
+$swApi = new Api($sw, addAccount($sw, 'sw@example.com', 'parrucchiere'));
+check('assistenza: numero nel profilo del negozio', ($swApi->handle('GET', '/api/account', [], [])[1]['account']['support_whatsapp'] ?? '') === '393381587990');
+$base = App\Site::settings($sw);
+check('assistenza: numero non valido rifiutato', App\Site::save($sw, ['support_whatsapp' => '12'] + $base) !== null);
+check('assistenza: numero salvato solo cifre', App\Site::save($sw, ['support_whatsapp' => '+39 333 1234567'] + $base) === null && App\Site::settings($sw)['support_whatsapp'] === '393331234567');
+check('assistenza: campo nel pannello admin', str_contains((string)(new ReflectionMethod(App\Pages::class, 'adminSiteBox'))->invoke(null, 'x'), 'name="support_whatsapp"'));
+
 fwrite(STDOUT, "\n$passed ok, $failed falliti\n");
 exit($failed === 0 ? 0 : 1);

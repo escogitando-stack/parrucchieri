@@ -1372,6 +1372,7 @@ CSS . '</style>';
             . '<form method="post" action="/admin#sito"><input type="hidden" name="csrf" value="' . self::h($csrf) . '"><div class="grid2">'
             . $f('owner_name', 'Titolare (ragione sociale)') . $f('owner_cf', 'Codice fiscale') . $f('owner_vat', 'Partita IVA', 'facoltativa') . $f('owner_address', 'Sede', 'facoltativa')
             . $f('whatsapp', 'Numero WhatsApp', '393331234567') . $f('whatsapp_text', 'Messaggio WhatsApp precompilato')
+            . $f('support_whatsapp', 'WhatsApp assistenza clienti (voce «Assistenza» nel pannello dei negozi)', '393331234567')
             . $f('facebook', 'Facebook', 'https://', 'url') . $f('instagram', 'Instagram', 'https://', 'url') . $f('youtube', 'YouTube', 'https://', 'url') . $f('linkedin', 'LinkedIn', 'https://', 'url')
             . $t('privacy_text', 'Testo Privacy Policy') . $t('cookie_text', 'Testo Cookie Policy')
             . '</div><p style="margin:14px 0 0"><button class="mini" name="azione" value="site_save" style="background:#be185d;color:#fff">Salva dati del sito</button></p></form></details>';

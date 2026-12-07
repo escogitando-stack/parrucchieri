@@ -141,7 +141,19 @@ const sections: Section[] = [
     body: (
       <>
         <p>Durante la prova gratuita hai tutte le funzioni. Giorni rimasti e stato del piano sono in <b>Impostazioni</b>. Prima della scadenza ricevi un'email, così non rischi di restare senza agenda.</p>
+        <p className="mt-2">Se ti ha presentato Appuntamenti4me un nostro <b>agente</b>, puoi inserire il suo codice nella pagina dell'abbonamento (o già quando ti registri).</p>
       </>
+    ),
+  },
+  {
+    id: "assistenza",
+    title: "Assistenza su WhatsApp",
+    body: (
+      <Steps items={[
+        <>Nel menu tocca <b>Assistenza</b> (c'è anche sul telefono, dentro il pulsante Menu).</>,
+        <>Si apre WhatsApp con un messaggio già scritto che contiene il nome della tua attività e la tua email: così sappiamo subito chi sei.</>,
+        <>Aggiungi la tua domanda (anche con uno screenshot) e invia: ti rispondiamo il prima possibile.</>,
+      ]} />
     ),
   },
 ];
