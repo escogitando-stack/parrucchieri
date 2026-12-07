@@ -77,11 +77,12 @@ final class Billing
         $fields = [
             'mode' => 'subscription',
             'line_items' => [['price' => $price, 'quantity' => 1]],
-            'client_reference_id' => (string)$acct['id'],
+            'client_reference_id' => self::REF . $acct['id'],
+            'metadata' => ['app' => self::APP, 'account_id' => (string)$acct['id']],
             'success_url' => $baseUrl . '/abbonamento?esito=ok',
             'cancel_url' => $baseUrl . '/abbonamento?esito=annullato',
             'allow_promotion_codes' => 'true',
-            'subscription_data' => ['metadata' => ['account_id' => (string)$acct['id']]],
+            'subscription_data' => ['metadata' => ['app' => self::APP, 'account_id' => (string)$acct['id']]],
         ];
         if (!empty($acct['stripe_customer_id'])) {
             $fields['customer'] = (string)$acct['stripe_customer_id'];
@@ -126,6 +127,25 @@ final class Billing
     }
 
     /**
+     * Sullo stesso conto Stripe ci sono altri siti: i loro eventi arrivano anche qui.
+     * Un pagamento è nostro solo se porta il nostro riferimento (a4m-ID) o i nostri metadati (app = appuntamenti4me).
+     */
+    public const APP = 'appuntamenti4me';
+    public const REF = 'a4m-';
+
+    /** Negozio indicato dal riferimento della sessione di pagamento, 0 se non è nostra. @param array<string,mixed> $obj */
+    public static function refAccountId(array $obj): int
+    {
+        return preg_match('/^a4m-(\d+)$/', (string)($obj['client_reference_id'] ?? ''), $m) ? (int)$m[1] : 0;
+    }
+
+    /** Negozio indicato dai metadati, 0 se non sono nostri. @param mixed $meta */
+    public static function metaAccountId($meta): int
+    {
+        return is_array($meta) && ($meta['app'] ?? '') === self::APP ? (int)($meta['account_id'] ?? 0) : 0;
+    }
+
+    /**
      * Applica un evento Stripe già verificato allo stato del negozio.
      *
      * Registra anche l'incasso (e la provvigione dell'agente) o il rimborso: vedi Agents::handleStripe.
@@ -147,7 +167,7 @@ final class Billing
             return;
         }
         if ($type === 'checkout.session.completed') {
-            $id = (int)($obj['client_reference_id'] ?? 0);
+            $id = self::refAccountId($obj);
             if ($id > 0 && ($obj['mode'] ?? '') === 'subscription') {
                 $db->exec(
                     "UPDATE accounts SET plan_status = 'active', stripe_customer_id = ?, stripe_subscription_id = ? WHERE id = ?",
@@ -157,15 +177,19 @@ final class Billing
             return;
         }
         if ($type === 'customer.subscription.updated' || $type === 'customer.subscription.deleted' || $type === 'customer.subscription.created') {
+            $status = (string)($obj['status'] ?? '');
+            $live = $type !== 'customer.subscription.deleted' && in_array($status, ['active', 'trialing'], true);
+            $dead = $type === 'customer.subscription.deleted' || in_array($status, ['canceled', 'unpaid', 'incomplete_expired'], true);
+            if (!$live && !$dead) {
+                return; // past_due, incomplete, paused: Stripe sta riprovando, vale la scadenza già pagata (+3 giorni di tolleranza)
+            }
             $acct = $db->row('SELECT id FROM accounts WHERE stripe_subscription_id = ?', [(string)($obj['id'] ?? '')]);
-            if ($acct === null && !empty($obj['metadata']['account_id'])) {
-                $acct = $db->row('SELECT id FROM accounts WHERE id = ?', [(int)$obj['metadata']['account_id']]);
+            if ($acct === null && $live && ($mid = self::metaAccountId($obj['metadata'] ?? null)) > 0) {
+                $acct = $db->row('SELECT id FROM accounts WHERE id = ?', [$mid]);
             }
             if ($acct === null) {
                 return;
             }
-            $status = (string)($obj['status'] ?? '');
-            $live = $type !== 'customer.subscription.deleted' && in_array($status, ['active', 'trialing'], true);
             $end = (int)($obj['current_period_end'] ?? ($obj['items']['data'][0]['current_period_end'] ?? 0));
             $db->exec(
                 'UPDATE accounts SET plan_status = ?, paid_until = ?, stripe_customer_id = ?, stripe_subscription_id = ? WHERE id = ?',

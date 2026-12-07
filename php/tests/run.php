@@ -424,16 +424,28 @@ check('pagamenti disattivi senza chiavi', !Billing::enabled([]) && Billing::enab
 
 $db->exec("UPDATE accounts SET trial_ends_at = '2000-01-01 00:00:00' WHERE id = ?", [$r['id']]);
 check('prova scaduta → scaduto', Auth::plan(Auth::account($db, $r['id']))['state'] === 'expired');
-Billing::handleEvent($db, ['type' => 'checkout.session.completed', 'data' => ['object' => ['mode' => 'subscription', 'client_reference_id' => (string)$r['id'], 'customer' => 'cus_1', 'subscription' => 'sub_1']]]);
+Billing::handleEvent($db, ['type' => 'checkout.session.completed', 'data' => ['object' => ['mode' => 'subscription', 'client_reference_id' => 'a4m-' . $r['id'], 'customer' => 'cus_1', 'subscription' => 'sub_1']]]);
 check('pagamento completato → attivo', Auth::plan(Auth::account($db, $r['id']))['state'] === 'active'
     && Auth::account($db, $r['id'])['stripe_customer_id'] === 'cus_1');
 $end = time() + 30 * 86400;
 Billing::handleEvent($db, ['type' => 'customer.subscription.updated', 'data' => ['object' => ['id' => 'sub_1', 'customer' => 'cus_1', 'status' => 'active', 'current_period_end' => $end]]]);
 check('rinnovo aggiorna la scadenza', Auth::account($db, $r['id'])['paid_until'] === date('Y-m-d H:i:s', $end));
 Billing::handleEvent($db, ['type' => 'customer.subscription.updated', 'data' => ['object' => ['id' => 'sub_1', 'customer' => 'cus_1', 'status' => 'past_due', 'current_period_end' => $end]]]);
-check('pagamento fallito → scaduto', Auth::account($db, $r['id'])['plan_status'] === 'expired');
+check('pagamento in ritardo: resta attivo fino alla scadenza pagata', Auth::account($db, $r['id'])['plan_status'] === 'active' && Auth::account($db, $r['id'])['paid_until'] === date('Y-m-d H:i:s', $end));
 Billing::handleEvent($db, ['type' => 'customer.subscription.deleted', 'data' => ['object' => ['id' => 'sub_sconosciuta', 'customer' => 'cus_x', 'status' => 'canceled']]]);
-check('evento di un abbonamento sconosciuto ignorato', true);
+check('evento di un abbonamento sconosciuto ignorato', Auth::account($db, $r['id'])['plan_status'] === 'active');
+// altri siti sullo stesso conto Stripe: i loro eventi non toccano i negozi
+$snap = static fn() => json_encode($db->row('SELECT plan_status, paid_until, stripe_customer_id, stripe_subscription_id FROM accounts WHERE id = ?', [$r['id']]));
+$before = $snap();
+Billing::handleEvent($db, ['type' => 'checkout.session.completed', 'data' => ['object' => ['mode' => 'subscription', 'client_reference_id' => (string)$r['id'], 'customer' => 'cus_altro', 'subscription' => 'sub_altro']]]);
+Billing::handleEvent($db, ['type' => 'checkout.session.completed', 'data' => ['object' => ['mode' => 'subscription', 'client_reference_id' => 'pms4me-' . $r['id'], 'customer' => 'cus_altro', 'subscription' => 'sub_altro']]]);
+Billing::handleEvent($db, ['type' => 'customer.subscription.created', 'data' => ['object' => ['id' => 'sub_altro', 'customer' => 'cus_altro', 'status' => 'active', 'current_period_end' => time() + 86400, 'metadata' => ['app' => 'pms4me', 'account_id' => (string)$r['id']]]]]);
+Billing::handleEvent($db, ['type' => 'customer.subscription.updated', 'data' => ['object' => ['id' => 'sub_altro2', 'customer' => 'cus_altro', 'status' => 'active', 'current_period_end' => time() + 86400, 'metadata' => ['account_id' => (string)$r['id']]]]]);
+check('pagamenti di altri siti ignorati', $snap() === $before);
+Billing::handleEvent($db, ['type' => 'customer.subscription.updated', 'data' => ['object' => ['id' => 'sub_1', 'customer' => 'cus_1', 'status' => 'canceled', 'current_period_end' => $end]]]);
+check('abbonamento disdetto → scaduto', Auth::account($db, $r['id'])['plan_status'] === 'expired');
+Billing::handleEvent($db, ['type' => 'customer.subscription.created', 'data' => ['object' => ['id' => 'sub_2', 'customer' => 'cus_1', 'status' => 'active', 'current_period_end' => $end, 'metadata' => ['app' => 'appuntamenti4me', 'account_id' => (string)$r['id']]]]]);
+check('nuovo abbonamento coi nostri metadati → attivo', Auth::account($db, $r['id'])['plan_status'] === 'active' && Auth::account($db, $r['id'])['stripe_subscription_id'] === 'sub_2');
 
 // ── Pagine pubbliche ─────────────────────────────────────────────────
 fwrite(STDOUT, "Pagine pubbliche\n");
@@ -940,7 +952,7 @@ check('sospensione blocca l\'uso', Admin::setSuspended($db, $s1, true) && Auth::
 check('riattivazione ripristina lo stato precedente', Admin::setSuspended($db, $s1, false) && Auth::plan(Auth::account($db, $s1))['state'] === 'active' && Auth::canUse([], Auth::account($db, $s1)));
 check('Stripe non toglie la sospensione', (function () use ($db, $s1) {
     Admin::setSuspended($db, $s1, true);
-    Billing::handleEvent($db, ['type' => 'checkout.session.completed', 'data' => ['object' => ['mode' => 'subscription', 'client_reference_id' => (string)$s1, 'customer' => 'c', 'subscription' => 's']]]);
+    Billing::handleEvent($db, ['type' => 'checkout.session.completed', 'data' => ['object' => ['mode' => 'subscription', 'client_reference_id' => 'a4m-' . $s1, 'customer' => 'c', 'subscription' => 's']]]);
     $ok = Auth::plan(Auth::account($db, $s1))['state'] === 'suspended';
     Admin::setSuspended($db, $s1, false);
     return $ok;
@@ -1508,7 +1520,7 @@ $p1 = $adb->row("SELECT * FROM payments WHERE ref = 'in_1'");
 check('agenti: primo pagamento Stripe registrato, imponibile senza IVA', $p1 !== null && (float)$p1['gross'] === 268.4 && (float)$p1['net'] === 220.0);
 check('agenti: provvigione 10% sull\'imponibile', (float)$p1['commission'] === 22.0 && (int)$p1['agent_id'] === (int)$ag['id']);
 Billing::handleEvent($adb, $inv('in_1', 26840, 'subscription_create'));
-Billing::handleEvent($adb, ['type' => 'checkout.session.completed', 'data' => ['object' => ['client_reference_id' => (string)$c1, 'mode' => 'subscription', 'payment_status' => 'paid', 'amount_total' => 26840, 'invoice' => 'in_1', 'customer' => 'cus_1', 'subscription' => 'sub_1']]]);
+Billing::handleEvent($adb, ['type' => 'checkout.session.completed', 'data' => ['object' => ['client_reference_id' => 'a4m-' . $c1, 'mode' => 'subscription', 'payment_status' => 'paid', 'amount_total' => 26840, 'invoice' => 'in_1', 'customer' => 'cus_1', 'subscription' => 'sub_1']]]);
 check('agenti: lo stesso pagamento non si registra due volte', (int)$adb->row("SELECT COUNT(*) AS n FROM payments WHERE ref = 'in_1'")['n'] === 1);
 // nuova percentuale: vale per i prossimi incassi
 Agents::save($adb, (int)$ag['id'], ['name' => 'Mario Rossi', 'email' => 'mario@example.com', 'percent' => '15', 'active' => 1, 'code' => 'ROSSI1']);
@@ -1530,6 +1542,9 @@ check('agenti: rimborso non liquidato → provvigione zero', (float)$adb->row('S
 check('agenti: pagamento a zero ignorato', Agents::recordPayment($adb, $c1, 'stripe', 'in_0', 0.0) === null);
 Billing::handleEvent($adb, ['type' => 'invoice.paid', 'data' => ['object' => ['id' => 'in_x', 'customer' => 'cus_nessuno', 'amount_paid' => 1000, 'total' => 1000]]]);
 check('agenti: pagamento di un cliente sconosciuto non registrato', $adb->row("SELECT id FROM payments WHERE ref = 'in_x'") === null);
+Billing::handleEvent($adb, ['type' => 'invoice.paid', 'data' => ['object' => ['id' => 'in_pms', 'customer' => 'cus_pms', 'subscription' => 'sub_pms', 'amount_paid' => 5000, 'total' => 5000, 'parent' => ['subscription_details' => ['subscription' => 'sub_pms', 'metadata' => ['app' => 'pms4me', 'account_id' => (string)$c1]]]]]]);
+Billing::handleEvent($adb, ['type' => 'checkout.session.completed', 'data' => ['object' => ['client_reference_id' => (string)$c1, 'mode' => 'subscription', 'payment_status' => 'paid', 'amount_total' => 5000, 'invoice' => 'in_menu', 'customer' => 'cus_menu', 'subscription' => 'sub_menu']]]);
+check('agenti: incassi di altri siti senza provvigione', $adb->row("SELECT id FROM payments WHERE ref IN ('in_pms', 'in_menu')") === null);
 $cl = Agents::clients($adb, (int)$ag['id']);
 check('agenti: clienti con stato del contratto', count($cl) === 1 && Agents::clientState($cl[0])[0] !== '' && $cl[0]['provv'] === 22.0);
 // contatti
