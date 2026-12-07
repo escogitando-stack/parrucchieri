@@ -105,8 +105,21 @@ final class Notify
             $paras .= '<p style="margin:0 0 14px;line-height:1.5">' . nl2br($h($p)) . '</p>';
         }
         $btn = $buttonUrl !== '' ? '<p style="margin:22px 0"><a href="' . $h($buttonUrl) . '" style="background:#be185d;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block">' . $h($buttonLabel) . '</a></p>' : '';
+        return self::wrap($title, $paras . $extraHtml . $btn);
+    }
+
+    /** Contenitore comune delle email (stessi caratteri e colori del sito), con l'HTML già pronto dentro. */
+    public static function wrap(string $title, string $innerHtml): string
+    {
+        $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1c1917;max-width:560px;margin:0 auto;padding:20px">'
-            . '<h2 style="margin:0 0 16px;font-size:20px">' . $h($title) . '</h2>' . $paras . $extraHtml . $btn . '</div>';
+            . ($title !== '' ? '<h2 style="margin:0 0 16px;font-size:20px">' . $h($title) . '</h2>' : '') . $innerHtml . '</div>';
+    }
+
+    /** Email semplice con pulsante, come le altre del sito. @param array<string,mixed> $cfg */
+    public static function send(array $cfg, string $to, string $subject, string $text, string $btnLabel = '', string $btnUrl = '', string $replyTo = ''): bool
+    {
+        return self::mail($cfg, $to, $subject, $text, $btnLabel, $btnUrl, $replyTo);
     }
 
     /** @param array<string,mixed> $cfg */

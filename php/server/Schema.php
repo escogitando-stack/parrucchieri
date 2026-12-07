@@ -20,10 +20,11 @@ namespace App;
  *   11 = galleria foto, link recensioni e richiesta di recensione dopo l'appuntamento
  *   10 = pagina pubblica a template: copertina del negozio, stile/immagine/titolo della categoria
  *   9 = 15 nuove categorie (dentista, veterinario, gommista, idraulico, autoscuola...)
+ *   17 = agenti: tabelle agents, agent_contacts, payments e colonne agent_id/agent_since dei negozi
  */
 final class Schema
 {
-    public const VERSION = 16;
+    public const VERSION = 17;
 
     /** Tabelle i cui dati appartengono a un negozio. */
     private const OWNED = ['clients', 'staff', 'services', 'appointments', 'blocked_slots', 'products', 'working_hours'];
@@ -103,6 +104,10 @@ final class Schema
                 $int = $db->driver === 'sqlite' ? 'INTEGER' : 'INT';
                 $db->exec("ALTER TABLE accounts ADD COLUMN shop_email_public $int NOT NULL DEFAULT 1");   // chi la mostrava continua a mostrarla
             }
+            $db->metaSet('schema_version', '16');
+        }
+        if ($version < 17) {
+            Agents::ensureSchema($db);
             $db->metaSet('schema_version', (string)self::VERSION);
         }
     }
@@ -316,6 +321,7 @@ final class Schema
             $db->exec($sql);
         }
         Categories::seed($db);
+        Agents::ensureSchema($db);
         $db->metaSet('schema_version', (string)self::VERSION);
     }
 

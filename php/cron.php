@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 /**
- * Attività automatiche: promemoria ai clienti, riepilogo serale, email di fine prova.
+ * Attività automatiche: promemoria ai clienti, riepilogo serale, email di fine prova,
+ * spiegazione della collaborazione agli agenti iscritti dal sito da almeno un giorno.
  *
  * Da cPanel → Operazioni cron, ogni ora:
  *   php /home/UTENTE/public_html/cron.php
@@ -27,4 +28,4 @@ if (!$cli) {
 $db = App\connect($cfg);
 $cfg = App\withSettings($db, $cfg);
 $res = Automation::run($db, $cfg);
-echo date('Y-m-d H:i:s') . ' promemoria=' . $res['reminders'] . ' riepiloghi=' . $res['summaries'] . ' prova=' . $res['trial'] . ' configurazione=' . $res['onboarding'] . ' recensioni=' . $res['reviews'] . "\n";
+echo date('Y-m-d H:i:s') . ' promemoria=' . $res['reminders'] . ' riepiloghi=' . $res['summaries'] . ' prova=' . $res['trial'] . ' configurazione=' . $res['onboarding'] . ' recensioni=' . $res['reviews'] . ' agenti=' . $res['agents'] . "\n";

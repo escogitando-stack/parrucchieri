@@ -27,6 +27,8 @@ require_once __DIR__ . '/Qr.php';
 require_once __DIR__ . '/Export.php';
 require_once __DIR__ . '/Demo.php';
 require_once __DIR__ . '/Site.php';
+require_once __DIR__ . '/Agents.php';
+require_once __DIR__ . '/AgentPages.php';
 
 /**
  * @return array<string,mixed>
