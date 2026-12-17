@@ -1477,6 +1477,41 @@ check('demo: si può approvare una richiesta, l\'email resta solo registrata', $
 [$stAcc, $accD] = $apiD->handle('GET', '/api/account');
 check('demo: account in prova, non amministratore', $stAcc === 200 && $accD['account']['plan']['state'] === 'trial' && $accD['account']['is_admin'] === false);
 check('demo: pagina dell\'app con la modalità demo', str_contains(\App\Demo::appHtml('<html><head><title>x</title></head><body></body></html>'), 'window.A4M_DEMO={base:"/esempio"}</script></head>') && str_contains(\App\Demo::appHtml('<html><head></head></html>'), 'noindex'));
+// Demo con il profilo di Manu Barbershop: nulla deve arrivargli
+$rdb = newDb();
+$mid = addAccount($rdb, 'manu-reale@example.com', 'barbiere');
+$rdb->exec("UPDATE accounts SET business_name = 'Manu Barbershop', slug = 'manu-barbershop', shop_phone = '333 9998877', shop_whatsapp = '393339998877', shop_email = 'manu@privata.it', shop_address = 'Via Reale 5, Piombino', shop_description = 'Il barbiere di Piombino.', shop_hours = 'Dom chiuso', shop_instagram = 'https://www.instagram.com/manu.barber', review_url = 'https://g.page/r/manu', logo_mime = 'image/png', logo_data = 'AAAA' WHERE id = ?", [$mid]);
+$rdb->exec('DELETE FROM services WHERE account_id = ?', [$mid]);
+foreach ([['Sfumatura Manu', 'La sua firma', 40, 22.0, '#3b82f6', 'Taglio'], ['Barba Reale', '', 25, 14.0, '#6b7280', 'Barba']] as [$sn, $sd, $dur, $pr, $co, $ca]) {
+    $rdb->exec('INSERT INTO services (account_id, name, description, duration, price, color, category) VALUES (?, ?, ?, ?, ?, ?, ?)', [$mid, $sn, $sd, $dur, $pr, $co, $ca]);
+}
+$rdb->exec("INSERT INTO shop_photos (account_id, mime, data, sort_order) VALUES (?, 'image/png', 'BBBB', 1)", [$mid]);
+$src = \App\Demo::source($rdb);
+check('demo Manu: il profilo si trova per nome', $src !== null && $src['account']['business_name'] === 'Manu Barbershop' && count($src['services']) === 2 && count($src['photos']) === 1);
+check('demo Manu: la sorgente non porta telefono, WhatsApp, email né recensioni', !array_key_exists('shop_phone', $src['account']) && !array_key_exists('shop_whatsapp', $src['account']) && !array_key_exists('shop_email', $src['account']) && !array_key_exists('review_url', $src['account']));
+$mdb = \App\connect(['db' => ['driver' => 'sqlite', 'path' => ':memory:']]);
+$mdemo = \App\Demo::seed($mdb, \App\Demo::cfg([]), null, $src);
+$ma = Auth::account($mdb, $mdemo);
+check('demo Manu: nome, indirizzo, descrizione e social dal profilo vero', $ma['business_name'] === 'Manu Barbershop' && $ma['shop_address'] === 'Via Reale 5, Piombino' && $ma['shop_description'] === 'Il barbiere di Piombino.' && $ma['shop_instagram'] === 'https://www.instagram.com/manu.barber' && $ma['logo_data'] === 'AAAA');
+check('demo Manu: telefono, WhatsApp ed email disattivati', $ma['shop_phone'] === '' && $ma['shop_whatsapp'] === '' && $ma['shop_email'] === '' && (int)$ma['shop_email_public'] === 0 && (int)$ma['ai_enabled'] === 0);
+check('demo Manu: servizi e foto copiati, agenda piena', (int)$mdb->row('SELECT COUNT(*) AS c FROM services')['c'] === 2 && (int)$mdb->row('SELECT COUNT(*) AS c FROM shop_photos')['c'] === 1 && (int)$mdb->row('SELECT COUNT(*) AS c FROM appointments')['c'] > 80);
+$mpage = \App\Shop::page([], $ma + ['_photos' => \App\Shop::photoIds($mdb, $mdemo)], \App\Availability::services($mdb, $mdemo), [], true);
+check('demo Manu: la pagina non mostra nessun recapito di Manu', !str_contains($mpage, '9998877') && !str_contains($mpage, 'manu@privata.it') && !str_contains($mpage, 'wa.me') && !str_contains($mpage, 'mailto:') && !str_contains($mpage, 'tel:') && str_contains($mpage, 'Sfumatura Manu'));
+$mailsBefore = count(\App\Mailer::$sent);
+$mapi = new \App\Api($mdb, $mdemo, \App\Demo::cfg([]));
+$req = $mdb->row("SELECT id FROM appointments WHERE status = 'requested' ORDER BY id LIMIT 1");
+$drv = \App\Mailer::$driver; \App\Mailer::$driver = null;
+$mapi->handle('POST', '/api/appointments/' . (int)$req['id'] . '/approve', [], ['allow_conflict' => true]);
+\App\Mailer::$driver = $drv;
+$toManu = array_filter(array_slice(\App\Mailer::$sent, $mailsBefore), static fn($m): bool => str_contains(json_encode($m), 'privata.it') || str_contains(json_encode($m), 'manu-reale'));
+check('demo Manu: nessuna email parte verso Manu', $toManu === []);
+$mdbB = \App\connect(['db' => ['driver' => 'sqlite', 'path' => ':memory:']]);
+$mB = Auth::account($mdbB, \App\Demo::seed($mdbB, \App\Demo::cfg([])));
+check('demo senza negozio reale: profilo Manu Barbershop di base, senza recapiti', $mB['business_name'] === 'Manu Barbershop' && $mB['category'] === 'barbiere' && $mB['shop_phone'] === '' && $mB['shop_whatsapp'] === '' && $mB['shop_email'] === '');
+check('admin: negozio d\'esempio inesistente rifiutato', Admin::setDemoSource($rdb, 'non-esiste') !== null);
+check('admin: negozio d\'esempio scelto e profilo di base con "-"', Admin::setDemoSource($rdb, 'Manu-Barbershop') === null && \App\Demo::source($rdb) !== null && Admin::setDemoSource($rdb, '-') === null && \App\Demo::source($rdb) === null);
+Admin::setDemoSource($rdb, '');
+
 check('home: voce di menu Prezzi', str_contains(Pages::landing(['trial_days' => 30]), '<a href="#costi">Prezzi</a>') && !str_contains(Pages::landing(['trial_days' => 30]), '>Costi</a>'));
 check('home: pulsante Vedi un esempio', str_contains(Pages::landing(['trial_days' => 30]), 'href="/esempio">Vedi un esempio</a>') && str_contains(Pages::landing(['trial_days' => 30]), 'href="/registrati">Inizia la prova gratuita</a>'));
 @mkdir(\App\Demo::dir(), 0750, true);

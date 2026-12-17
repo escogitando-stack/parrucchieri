@@ -256,3 +256,11 @@ Il titolare inserisce Instagram, Facebook, TikTok e YouTube in Impostazioni → 
 ### Email del negozio: pubblica o riservata
 
 Accanto al campo "Email per le richieste" c'è la casella "Mostra questa email nella mia pagina online" (`accounts.shop_email_public`, schema v16; i negozi esistenti continuano a mostrarla). Se è spenta, l'email non compare nella scheda "Dove e quando" e l'assistente virtuale non la comunica, ma richieste e riepilogo serale arrivano comunque a quell'indirizzo. Resta l'email indicata nella pagina Privacy, necessaria per legge come contatto del titolare.
+
+## Demo /esempio con il profilo di Manu Barbershop
+
+La demo pubblica `/esempio` mostra il profilo di **Manu Barbershop**: la prima volta che un visitatore la apre, il sito legge (in sola lettura) il negozio reale con quel nome e ne copia nome, categoria, descrizione, indirizzo, orari, social, logo, copertina, foto e servizi in un database usa e getta. **Telefono, WhatsApp, email e link recensioni non si copiano mai** e la demo parte con l'email nascosta e l'assistente spento. Le email della demo sono solo registrate, mai spedite, e non c'è Stripe: al titolare vero non arriva nulla.
+
+- Se il negozio non esiste, la demo usa un profilo di base "Manu Barbershop" (barbiere) con dati di fantasia e senza recapiti.
+- Dal pannello admin (campo "Negozio d'esempio") si può scegliere un altro negozio con il suo indirizzo (slug), oppure scrivere `-` per usare sempre il profilo di base. L'impostazione è `demo_source` in `_meta`.
+- I collaboratori (Manu, Luca, Dario), i clienti, gli appuntamenti e i prodotti sono di esempio.

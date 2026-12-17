@@ -830,6 +830,16 @@ if ($path === '/admin') {
             }
             goto render_admin;
         }
+        if ($action === 'demo_source') {
+            $err = Admin::setDemoSource($db, (string)($_POST['demo_source'] ?? ''));
+            if ($err === null) {
+                $cfg['demo_source'] = strtolower(trim((string)($_POST['demo_source'] ?? '')));
+                $notice = 'Negozio d\'esempio salvato: la demo /esempio mostrerà il suo profilo (senza telefono, WhatsApp ed email).';
+            } else {
+                $error = $err;
+            }
+            goto render_admin;
+        }
         if ($action === 'demo_photos') {
             if (Admin::setDemoMaxPhotos($db, (int)($_POST['demo_photos'] ?? -1))) {
                 $cfg['demo_max_photos'] = (int)$_POST['demo_photos'];

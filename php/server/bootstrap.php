@@ -79,6 +79,7 @@ function withSettings(Db $db, array $cfg): array
     if ($aiKey !== null && $aiKey !== '' && !segreto_e_cifrato($aiKey) && segreto_attivo() && $cfg['ai']['key'] !== '') {
         $db->metaSet('ai_api_key', segreto_cifra($cfg['ai']['key']));   // migrazione automatica al formato standard
     }
+    $cfg['demo_source'] = (string)($db->metaGet('demo_source') ?? '');
     $dp = Admin::demoMaxPhotos($db);
     if ($dp !== null) {
         $cfg['demo_max_photos'] = $dp;

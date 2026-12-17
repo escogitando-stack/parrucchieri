@@ -205,6 +205,17 @@ final class Admin
         $db->exec("DELETE FROM _meta WHERE meta_key IN ('stripe_secret_key', 'stripe_webhook_secret')");
     }
 
+    /** Negozio il cui profilo fa da esempio nella demo /esempio: indirizzo (slug), vuoto = Manu Barbershop, "-" = profilo di base. */
+    public static function setDemoSource(Db $db, string $slug): ?string
+    {
+        $slug = strtolower(trim($slug));
+        if ($slug !== '' && $slug !== '-' && $db->row('SELECT id FROM accounts WHERE slug = ?', [$slug]) === null) {
+            return 'Non c\'è nessun negozio con questo indirizzo.';
+        }
+        $db->metaSet('demo_source', $slug);
+        return null;
+    }
+
     /** Foto che si possono caricare nella demo (/esempio) e durante la prova (null se non impostato: vale il massimo normale). */
     public static function demoMaxPhotos(Db $db): ?int
     {
